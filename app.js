@@ -20,6 +20,7 @@
     const base = uid ? String(uid) : 'guest';
     return extra ? base + '|' + extra : base;
   }
+
   const SIGNS = [
     ['aries', '♈', 'Овен'],
     ['taurus', '♉', 'Телец'],
@@ -91,6 +92,131 @@
     throw new Error('Unknown route: ' + path);
   }
 
+  // ==================== DETAIL BOTTOM SHEET ====================
+  const sheetBackdrop = document.getElementById('sheet-backdrop');
+  const detailSheet = document.getElementById('detail-sheet');
+  const sheetIcon = document.getElementById('sheet-icon');
+  const sheetTitle = document.getElementById('sheet-title');
+  const sheetSub = document.getElementById('sheet-sub');
+  const sheetBody = document.getElementById('sheet-body');
+  const sheetCloseBtn = document.getElementById('sheet-close');
+  const sheetDragZone = document.getElementById('sheet-drag-zone');
+
+  function openDetailSheet(detail) {
+    if (!detail) return;
+    haptic('light');
+    sheetIcon.textContent = detail.icon || '✨';
+    sheetTitle.textContent = detail.title || 'Подробный разбор';
+    sheetSub.textContent = detail.subtitle || '';
+
+    const sectionsHtml = (detail.sections || []).filter(s => s && s.text).map(s => `
+      <div class="sheet-section">
+        <div class="sheet-section-label">${esc(s.label)}</div>
+        <p class="sheet-section-text">${esc(s.text)}</p>
+      </div>
+    `).join('');
+
+    const calloutsHtml = (detail.support || detail.avoid) ? `
+      <div class="sheet-callouts">
+        ${detail.support ? `
+          <div class="sheet-callout support">
+            <div class="sheet-callout-k">✓ На что опереться</div>
+            <div>${esc(detail.support)}</div>
+          </div>
+        ` : ''}
+        ${detail.avoid ? `
+          <div class="sheet-callout avoid">
+            <div class="sheet-callout-k">✕ Чего избегать</div>
+            <div>${esc(detail.avoid)}</div>
+          </div>
+        ` : ''}
+      </div>
+    ` : '';
+
+    const ctaHtml = (detail.cta && detail.cta.tab) ? `
+      <button type="button" class="btn-gold full" id="sheet-cta-btn" data-cta-tab="${esc(detail.cta.tab)}">
+        ${esc(detail.cta.label)} →
+      </button>
+    ` : '';
+
+    sheetBody.innerHTML = `
+      ${detail.badge ? `<div class="sheet-badge">${esc(detail.badge)}</div>` : ''}
+      ${detail.summary ? `<p class="sheet-summary">${esc(detail.summary)}</p>` : ''}
+      ${sectionsHtml}
+      ${calloutsHtml}
+      ${ctaHtml}
+    `;
+
+    const ctaBtn = document.getElementById('sheet-cta-btn');
+    if (ctaBtn) {
+      ctaBtn.addEventListener('click', () => {
+        const target = ctaBtn.dataset.ctaTab;
+        closeDetailSheet();
+        if (target) switchTab(target);
+      });
+    }
+
+    sheetBody.scrollTop = 0;
+    detailSheet.style.transform = '';
+    sheetBackdrop.classList.add('open');
+    detailSheet.classList.add('open');
+    sheetBackdrop.setAttribute('aria-hidden', 'false');
+    detailSheet.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('sheet-open');
+  }
+
+  function closeDetailSheet() {
+    sheetBackdrop.classList.remove('open');
+    detailSheet.classList.remove('open');
+    detailSheet.classList.remove('dragging');
+    detailSheet.style.transform = '';
+    sheetBackdrop.setAttribute('aria-hidden', 'true');
+    detailSheet.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('sheet-open');
+  }
+
+  sheetBackdrop.addEventListener('click', closeDetailSheet);
+  sheetCloseBtn.addEventListener('click', closeDetailSheet);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && detailSheet.classList.contains('open')) closeDetailSheet();
+  });
+
+  // Swipe-down to close on drag handle
+  let dragStartY = 0;
+  let dragDeltaY = 0;
+  sheetDragZone.addEventListener('touchstart', (e) => {
+    if (!detailSheet.classList.contains('open')) return;
+    dragStartY = e.touches[0].clientY;
+    dragDeltaY = 0;
+    detailSheet.classList.add('dragging');
+  }, { passive: true });
+
+  sheetDragZone.addEventListener('touchmove', (e) => {
+    if (!detailSheet.classList.contains('dragging')) return;
+    dragDeltaY = Math.max(0, e.touches[0].clientY - dragStartY);
+    detailSheet.style.transform = `translate(-50%, ${dragDeltaY}px)`;
+  }, { passive: true });
+
+  sheetDragZone.addEventListener('touchend', () => {
+    if (!detailSheet.classList.contains('dragging')) return;
+    detailSheet.classList.remove('dragging');
+    if (dragDeltaY > 90) closeDetailSheet();
+    else detailSheet.style.transform = '';
+  });
+
+  function bindTileClick(el, handler) {
+    if (!el) return;
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.addEventListener('click', handler);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handler(e);
+      }
+    });
+  }
+
   // ==================== STARFIELD ====================
   function initStarfield() {
     const canvas = document.getElementById('starfield');
@@ -132,17 +258,30 @@
     window.addEventListener('resize', resize);
   }
 
-  // ==================== NAVIGATION ====================
+  // ==================== NAVIGATION & STARTAPP DEEP-LINKING ====================
+  const VALID_TABS = new Set(['today', 'tarot', 'natal', 'compat']);
   let activeTab = 'today';
   const loadedTabs = { today: false, tarot: false, natal: false, compat: false };
 
-  function switchTab(tab) {
-    if (activeTab === tab) return;
+  function resolveInitialTab() {
+    const params = new URLSearchParams(window.location.search);
+    const raw =
+      tg?.initDataUnsafe?.start_param ||
+      params.get('startapp') ||
+      params.get('tab') ||
+      '';
+    const norm = String(raw).trim().toLowerCase();
+    return VALID_TABS.has(norm) ? norm : 'today';
+  }
+
+  function switchTab(tab, silent = false) {
+    if (!VALID_TABS.has(tab)) tab = 'today';
+    const changed = activeTab !== tab;
     activeTab = tab;
-    haptic('selection');
+    if (changed && !silent) haptic('selection');
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.tab === tab));
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!silent) window.scrollTo({ top: 0, behavior: 'smooth' });
 
     if (tg?.BackButton) {
       if (tab !== 'today') tg.BackButton.show();
@@ -160,7 +299,10 @@
   }
 
   if (tg?.BackButton) {
-    tg.BackButton.onClick(() => switchTab('today'));
+    tg.BackButton.onClick(() => {
+      if (detailSheet.classList.contains('open')) closeDetailSheet();
+      else switchTab('today');
+    });
   }
 
   document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -169,6 +311,13 @@
 
   // ==================== TAB 1: СЕГОДНЯ ====================
   let currentSign = localStorage.getItem('znak_sign') || 'aries';
+  let lastTodayData = null;
+
+  document.getElementById('topbar-moon').addEventListener('click', () => {
+    if (lastTodayData) {
+      openDetailSheet(window.ZnakEngine.getTodayDetail('moon', lastTodayData));
+    }
+  });
 
   function initSignStrip() {
     const strip = document.getElementById('today-signs');
@@ -179,9 +328,7 @@
     `).join('');
 
     strip.querySelectorAll('.sign-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        selectSign(btn.dataset.sign);
-      });
+      btn.addEventListener('click', () => selectSign(btn.dataset.sign));
     });
   }
 
@@ -197,12 +344,12 @@
     loadToday(sign);
   }
 
-  function gaugeSvg(percent, text, label, lg = false) {
+  function gaugeSvg(percent, text, label, lg = false, clickableAttr = '') {
     const r = 30;
     const circ = 2 * Math.PI * r;
     const offset = circ * (1 - Math.max(0, Math.min(100, percent)) / 100);
     return `
-      <div class="gauge-wrap ${lg ? 'lg' : ''}">
+      <div class="gauge-wrap ${lg ? 'lg' : ''} ${clickableAttr ? 'clickable-gauge' : ''}" ${clickableAttr}>
         <svg class="gauge-svg" viewBox="0 0 74 74">
           <defs>
             <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -231,13 +378,17 @@
       const qs = new URLSearchParams({ sign });
       if (birth) qs.set('birth', birth);
       const d = await apiGet('/api/today?' + qs.toString());
+      lastTodayData = d;
       loadedTabs.today = true;
 
       document.getElementById('topbar-date').textContent = `${d.weekday_ru}, ${d.date_ru}`;
       document.getElementById('topbar-moon').textContent = `🌙 ${d.moon.lunar_day} л.д.`;
 
       const mercBlock = d.mercury_retro
-        ? `<div class="block-item taboo"><div class="block-head">☿ Ретроградный Меркурий</div><p class="block-text">${esc(d.mercury_note)}</p></div>`
+        ? `<div class="block-item taboo clickable-tile" data-today-detail="mercury">
+             <div class="block-head"><span>☿ Ретроградный Меркурий</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
+             <p class="block-text">${esc(d.mercury_note)}</p>
+           </div>`
         : '';
 
       const skyNewsHtml = (d.sky_news || []).map(line => `<div>${esc(line)}</div>`).join('');
@@ -254,64 +405,75 @@
       box.innerHTML = `
         <div class="glass-card hero-card">
           <div class="hero-top">
-            <div class="hero-sign-title">
+            <div class="hero-sign-title hero-click-zone" data-today-detail="sign">
               <div class="hero-glyph">${d.sign.glyph}</div>
               <div>
-                <div class="hero-name">${esc(d.sign.ru)}</div>
+                <div class="hero-name">${esc(d.sign.ru)} <span style="color:var(--gold);font-size:15px">›</span></div>
                 <div class="hero-cls">${esc(d.sign.cls)}</div>
               </div>
             </div>
-            ${gaugeSvg(d.luck * 10, d.luck + '/10', 'удача')}
+            ${gaugeSvg(d.luck * 10, d.luck + '/10', 'удача', false, 'data-today-detail="luck"')}
           </div>
-          <div class="hero-meta">Стихия: ${esc(d.sign.element_ru)} · Управитель: ${esc(d.sign.ruler)} · ${esc(d.luck_note)}</div>
-          <p class="hero-headline">${esc(d.headline)}</p>
+          <div class="hero-click-zone" data-today-detail="sign">
+            <div class="hero-meta">Стихия: ${esc(d.sign.element_ru)} · Управитель: ${esc(d.sign.ruler)} · ${esc(d.luck_note)}</div>
+            <p class="hero-headline">${esc(d.headline)}</p>
+          </div>
         </div>
 
         <div class="metrics-grid">
-          <div class="metric-card">
-            <div class="metric-k">🌙 Луна сегодня</div>
+          <div class="metric-card clickable-tile" data-today-detail="moon">
+            <div class="metric-top-row">
+              <div class="metric-k">🌙 Луна сегодня</div>
+              <span class="tile-cue"><span class="chev">›</span></span>
+            </div>
             <div class="metric-v">${esc(d.moon.phase_name)}</div>
             <div class="metric-sub">${d.moon.lunar_day}-й лунный день · в ${esc(d.moon.sign_prep)} (${esc(d.moon.aspect_name)})</div>
           </div>
-          <div class="metric-card">
-            <div class="metric-k">🔢 Число дня ${d.day_number_personal ? '(личное)' : ''}</div>
+          <div class="metric-card clickable-tile" data-today-detail="day_number">
+            <div class="metric-top-row">
+              <div class="metric-k">🔢 Число дня ${d.day_number_personal ? '(личное)' : ''}</div>
+              <span class="tile-cue"><span class="chev">›</span></span>
+            </div>
             <div class="metric-v">Число ${d.day_number}</div>
             <div class="metric-sub">${esc(d.day_number_text || d.moon.quip)}</div>
           </div>
         </div>
 
-        <div class="glass-card compact">
-          <div class="block-head">🌙 Луна к вашему знаку</div>
+        <div class="glass-card compact clickable-tile" data-today-detail="moon_aspect">
+          <div class="block-head"><span>🌙 Луна к вашему знаку</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
           <p class="block-text">${esc(d.moon.aspect_line)}</p>
         </div>
 
         ${mercBlock}
 
         <div class="blocks-list">
-          <div class="block-item">
-            <div class="block-head">⚔️ Задача дня</div>
+          <div class="block-item clickable-tile" data-today-detail="block:quest">
+            <div class="block-head"><span>⚔️ Задача дня</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
             <p class="block-text">${esc(d.blocks.quest)}</p>
           </div>
-          <div class="block-item">
-            <div class="block-head">✨ Фон дня</div>
+          <div class="block-item clickable-tile" data-today-detail="block:buff">
+            <div class="block-head"><span>✨ Фон дня</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
             <p class="block-text">${esc(d.blocks.buff)}</p>
           </div>
-          <div class="block-item">
-            <div class="block-head">💬 Любовь и общение</div>
+          <div class="block-item clickable-tile" data-today-detail="block:love">
+            <div class="block-head"><span>💬 Любовь и общение</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
             <p class="block-text">${esc(d.blocks.love)}</p>
           </div>
-          <div class="block-item">
-            <div class="block-head">💰 Финансы</div>
+          <div class="block-item clickable-tile" data-today-detail="block:money">
+            <div class="block-head"><span>💰 Финансы</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
             <p class="block-text">${esc(d.blocks.money)}</p>
           </div>
-          <div class="block-item taboo">
-            <div class="block-head">🚫 Запрет дня</div>
+          <div class="block-item taboo clickable-tile" data-today-detail="block:taboo">
+            <div class="block-head"><span>🚫 Запрет дня</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
             <p class="block-text">${esc(d.blocks.taboo)}</p>
           </div>
         </div>
 
-        <div class="glass-card">
-          <div class="section-title"><span>🪐 Небо и транзит дня</span></div>
+        <div class="glass-card clickable-tile" data-today-detail="transit">
+          <div class="section-title">
+            <span>🪐 Небо и транзит дня</span>
+            <span class="tile-cue">подробнее <span class="chev">›</span></span>
+          </div>
           <p class="block-text">${esc(d.transit)}</p>
           <div class="sky-list">
             <div>${esc(d.sky_line)}</div>
@@ -327,6 +489,13 @@
           <div class="rank-list">${rankHtml}</div>
         </div>
       `;
+
+      box.querySelectorAll('[data-today-detail]').forEach(el => {
+        bindTileClick(el, () => {
+          const detail = window.ZnakEngine.getTodayDetail(el.dataset.todayDetail, d);
+          openDetailSheet(detail);
+        });
+      });
 
       box.querySelectorAll('[data-pick-sign]').forEach(row => {
         row.addEventListener('click', () => selectSign(row.dataset.pickSign));
@@ -391,8 +560,11 @@
           <div class="tarot-single-wrap">
             <p class="tarot-hint">Нажмите на карту, чтобы открыть аркан дня (${esc(d.date_ru)})</p>
             ${renderTarotCard(c, 'id="tarot-main-card"')}
-            <div class="glass-card hidden" id="tarot-one-details" style="width:100%">
-              <div class="section-title"><span>${esc(c.roman)} · ${esc(c.name)} (${esc(c.position_ru)})</span></div>
+            <div class="glass-card hidden clickable-tile" id="tarot-one-details" style="width:100%">
+              <div class="section-title">
+                <span>${esc(c.roman)} · ${esc(c.name)} (${esc(c.position_ru)})</span>
+                <span class="tile-cue">разбор <span class="chev">›</span></span>
+              </div>
               <p class="block-text">${esc(c.meaning)}</p>
               ${c.about ? `<p class="muted-note">${esc(c.about)}</p>` : ''}
               ${d.tip ? `<div class="block-item" style="margin-top:12px"><div class="block-head">💡 Совет дня</div><p class="block-text">${esc(d.tip)}</p></div>` : ''}
@@ -400,15 +572,23 @@
           </div>
         `;
         const cardEl = document.getElementById('tarot-main-card');
+        const detEl = document.getElementById('tarot-one-details');
         cardEl.addEventListener('click', () => {
-          haptic('medium');
-          cardEl.classList.toggle('flipped');
-          document.getElementById('tarot-one-details').classList.remove('hidden');
+          if (!cardEl.classList.contains('flipped')) {
+            haptic('medium');
+            cardEl.classList.add('flipped');
+            detEl.classList.remove('hidden');
+          } else {
+            openDetailSheet(window.ZnakEngine.getTarotDetail(c, { tip: d.tip, date_ru: d.date_ru }));
+          }
+        });
+        bindTileClick(detEl, () => {
+          openDetailSheet(window.ZnakEngine.getTarotDetail(c, { tip: d.tip, date_ru: d.date_ru }));
         });
       } else if (mode === 'three') {
         const cards = d.cards || [];
         stage.innerHTML = `
-          <p class="tarot-hint">Откройте карты по очереди или все сразу</p>
+          <p class="tarot-hint">Откройте карты по очереди, затем нажмите на любую для подробного разбора</p>
           <div class="tarot-three-grid">
             ${cards.map((c, idx) => `
               <div class="tarot-three-col">
@@ -425,22 +605,34 @@
         const opened = new Set();
         const detailsEl = document.getElementById('tarot-three-details');
         function renderDetails() {
-          const list = cards.filter((_, i) => opened.has(i));
-          detailsEl.innerHTML = list.map(c => `
-            <div class="glass-card compact">
-              <div class="section-title"><span>${esc(c.label)} · ${esc(c.name)}</span><span class="pill">${esc(c.position_ru)}</span></div>
+          const list = cards.map((c, i) => ({ c, i })).filter(x => opened.has(x.i));
+          detailsEl.innerHTML = list.map(({ c, i }) => `
+            <div class="glass-card compact clickable-tile" data-three-detail="${i}">
+              <div class="section-title">
+                <span>${esc(c.label)} · ${esc(c.name)}</span>
+                <span class="tile-cue">${esc(c.position_ru)} <span class="chev">›</span></span>
+              </div>
               <p class="block-text">${esc(c.meaning)}</p>
               ${c.frame ? `<p class="muted-note">${esc(c.frame)}</p>` : ''}
             </div>
           `).join('');
+          detailsEl.querySelectorAll('[data-three-detail]').forEach(el => {
+            const c = cards[Number(el.dataset.threeDetail)];
+            bindTileClick(el, () => openDetailSheet(window.ZnakEngine.getTarotDetail(c, { label: c.label, frame: c.frame, date_ru: d.date_ru })));
+          });
         }
         stage.querySelectorAll('[data-three-idx]').forEach(el => {
           el.addEventListener('click', () => {
             const idx = Number(el.dataset.threeIdx);
-            haptic('medium');
-            el.classList.add('flipped');
-            opened.add(idx);
-            renderDetails();
+            if (!el.classList.contains('flipped')) {
+              haptic('medium');
+              el.classList.add('flipped');
+              opened.add(idx);
+              renderDetails();
+            } else {
+              const c = cards[idx];
+              openDetailSheet(window.ZnakEngine.getTarotDetail(c, { label: c.label, frame: c.frame, date_ru: d.date_ru }));
+            }
           });
         });
         document.getElementById('flip-all-btn').addEventListener('click', () => {
@@ -459,18 +651,27 @@
           <div class="tarot-single-wrap">
             <p class="tarot-hint">Мысленно сформулируйте вопрос и нажмите на карту</p>
             ${renderTarotCard(c, 'id="tarot-yn-card"')}
-            <div class="glass-card hidden" id="tarot-yn-details" style="width:100%;text-align:center">
+            <div class="glass-card hidden clickable-tile" id="tarot-yn-details" style="width:100%;text-align:center">
               <div class="verdict-pill ${esc(d.verdict_key)}">${esc(d.verdict)}</div>
               <p class="block-text" style="margin-bottom:8px">${esc(d.verdict_line)}</p>
               <p class="muted-note">Аркан: <b>${esc(c.name)}</b> (${esc(c.position_ru)}). ${esc(c.meaning)}</p>
+              <div style="margin-top:8px"><span class="tile-cue">подробный разбор аркана <span class="chev">›</span></span></div>
             </div>
           </div>
         `;
         const cardEl = document.getElementById('tarot-yn-card');
+        const detEl = document.getElementById('tarot-yn-details');
         cardEl.addEventListener('click', () => {
-          haptic('heavy');
-          cardEl.classList.add('flipped');
-          document.getElementById('tarot-yn-details').classList.remove('hidden');
+          if (!cardEl.classList.contains('flipped')) {
+            haptic('heavy');
+            cardEl.classList.add('flipped');
+            detEl.classList.remove('hidden');
+          } else {
+            openDetailSheet(window.ZnakEngine.getTarotDetail(c, { verdict: d.verdict, verdict_line: d.verdict_line, date_ru: d.date_ru }));
+          }
+        });
+        bindTileClick(detEl, () => {
+          openDetailSheet(window.ZnakEngine.getTarotDetail(c, { verdict: d.verdict, verdict_line: d.verdict_line, date_ru: d.date_ru }));
         });
       }
     } catch (err) {
@@ -516,11 +717,7 @@
   function renderNatalWheel(data) {
     const cx = 170, cy = 170, rOuter = 152, rZodInner = 122, rPlanet = 98, rInner = 74;
     const ascLon = data.asc ? data.asc.lon : 0;
-    // Преобразование эклиптической долготы в угол SVG (ASC слева = 180°, против часовой стрелки)
-    const toSvgRad = (lon) => {
-      const deg = 180 - (lon - ascLon);
-      return (deg * Math.PI) / 180;
-    };
+    const toSvgRad = (lon) => ((180 - (lon - ascLon)) * Math.PI) / 180;
     const pt = (r, lon) => {
       const a = toSvgRad(lon);
       return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
@@ -540,14 +737,7 @@
       segs += `<text x="${gx.toFixed(1)}" y="${gy.toFixed(1)}" fill="#f5c97a" font-size="14" text-anchor="middle" dominant-baseline="central">${SIGNS[i][1]}</text>`;
     }
 
-    // Аспекты внутри кольца
-    const aspColor = {
-      trine: '#5ee6b3',
-      sextile: '#67d8ff',
-      conjunction: '#f5c97a',
-      square: '#ff7a9e',
-      opposition: '#ff7a9e',
-    };
+    const aspColor = { trine: '#5ee6b3', sextile: '#67d8ff', conjunction: '#f5c97a', square: '#ff7a9e', opposition: '#ff7a9e' };
     const bodyMap = Object.fromEntries(data.bodies.map(b => [b.id, b]));
     let aspLines = '';
     for (const a of (data.aspects || []).slice(0, 10)) {
@@ -560,7 +750,6 @@
       aspLines += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-opacity="0.6" stroke-width="1.2" ${dash}/>`;
     }
 
-    // Разводим слишком близкие планеты, чтобы символы не накладывались
     const sorted = [...data.bodies].sort((a, b) => a.lon - b.lon);
     const placedLon = {};
     for (let i = 0; i < sorted.length; i++) {
@@ -631,21 +820,21 @@
       const d = await apiPost('/api/natal', { birth, time, city });
 
       const ascHtml = d.asc ? `
-        <div class="body-card">
+        <div class="body-card clickable-tile" data-natal-asc="1">
           <div class="body-top">
             <div class="body-title">⬆️ Асцендент в ${esc(d.asc.sign_prep)} ${d.asc.sign_glyph}</div>
-            <div class="body-deg">${esc(d.asc.deg_str)}</div>
+            <div class="body-deg">${esc(d.asc.deg_str)} <span style="color:var(--gold)">›</span></div>
           </div>
           <p class="body-text">${esc(d.asc.text)}</p>
           ${d.mc ? `<p class="body-sub">Середина неба (MC): ${esc(d.mc.sign_ru)} ${d.mc.sign_glyph}, ${esc(d.mc.deg_str)}</p>` : ''}
         </div>
       ` : '';
 
-      const bodiesHtml = d.bodies.map(b => `
-        <div class="body-card" id="body-card-${b.id}">
+      const bodiesHtml = d.bodies.map((b, idx) => `
+        <div class="body-card clickable-tile" id="body-card-${b.id}" data-natal-body="${idx}">
           <div class="body-top">
             <div class="body-title">${b.glyph} ${esc(b.ru)} в ${esc(b.sign_prep)} ${b.sign_glyph}${b.retro ? ' ℞' : ''}</div>
-            <div class="body-deg">${esc(b.deg_str)}${b.house ? ` · ${b.house} дом` : ''}</div>
+            <div class="body-deg">${esc(b.deg_str)}${b.house ? ` · ${b.house} дом` : ''} <span style="color:var(--gold)">›</span></div>
           </div>
           <p class="body-text">${esc(b.text)}</p>
           ${b.house_text ? `<p class="body-sub">${esc(b.house_text)}</p>` : ''}
@@ -654,17 +843,17 @@
 
       const elOrder = ['fire', 'earth', 'air', 'water'];
       const elHtml = elOrder.map(k => `
-        <div class="el-pill">
+        <div class="el-pill clickable-tile" data-natal-el="${k}">
           <div class="n">${d.elements.counts[k]}</div>
           <div class="l">${esc(d.elements.names[k])}</div>
         </div>
       `).join('');
 
-      const aspectsHtml = (d.aspects || []).map(a => `
-        <div class="body-card">
+      const aspectsHtml = (d.aspects || []).map((a, idx) => `
+        <div class="body-card clickable-tile" data-natal-asp="${idx}">
           <div class="body-top">
             <div class="body-title">${a.a_glyph}${a.b_glyph} ${esc(a.a_ru)} — ${esc(a.type_ru)} — ${esc(a.b_ru)}</div>
-            <div class="body-deg">орб ${a.orb}°</div>
+            <div class="body-deg">орб ${a.orb}° <span style="color:var(--gold)">›</span></div>
           </div>
           <p class="body-text">${esc(a.text)}</p>
         </div>
@@ -677,25 +866,25 @@
             <span class="pill">${esc(d.input.city)}</span>
           </div>
           ${renderNatalWheel(d)}
-          <p class="muted-note" style="text-align:center">Нажмите на символ планеты на колесе, чтобы перейти к её описанию</p>
+          <p class="muted-note" style="text-align:center">Нажмите на планету, стихию или аспект для подробного разбора</p>
         </div>
 
         <div class="glass-card">
-          <div class="section-title"><span>🔥 Баланс стихий</span></div>
+          <div class="section-title"><span>🔥 Баланс стихий</span><span class="tile-cue">нажмите на стихию <span class="chev">›</span></span></div>
           <div class="elements-grid">${elHtml}</div>
           <p class="block-text">${esc(d.elements.dominant.text)}</p>
           ${d.elements.lacking ? `<p class="muted-note">${esc(d.elements.lacking.text)}</p>` : ''}
         </div>
 
         <div class="glass-card">
-          <div class="section-title"><span>✨ Положения планет</span></div>
+          <div class="section-title"><span>✨ Положения планет</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
           ${ascHtml}
           ${bodiesHtml}
         </div>
 
         ${aspectsHtml ? `
           <div class="glass-card">
-            <div class="section-title"><span>🔭 Главные аспекты</span></div>
+            <div class="section-title"><span>🔭 Главные аспекты</span><span class="tile-cue">подробнее <span class="chev">›</span></span></div>
             ${aspectsHtml}
           </div>
         ` : ''}
@@ -703,16 +892,29 @@
         <p class="muted-note" style="padding:0 4px">${esc(d.disclaimer)}</p>
       `;
 
+      // Bind wheel planet clicks -> open detail sheet directly!
       resEl.querySelectorAll('.planet-dot').forEach(dot => {
         dot.addEventListener('click', () => {
-          haptic('selection');
-          resEl.querySelectorAll('.body-card').forEach(c => c.classList.remove('highlighted'));
-          const card = document.getElementById('body-card-' + dot.dataset.bodyId);
-          if (card) {
-            card.classList.add('highlighted');
-            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
+          const b = d.bodies.find(x => x.id === dot.dataset.bodyId);
+          if (b) openDetailSheet(window.ZnakEngine.getNatalDetail('body', b, d));
         });
+      });
+
+      const ascEl = resEl.querySelector('[data-natal-asc]');
+      if (ascEl) bindTileClick(ascEl, () => openDetailSheet(window.ZnakEngine.getNatalDetail('asc', d.asc, d)));
+
+      resEl.querySelectorAll('[data-natal-body]').forEach(el => {
+        const b = d.bodies[Number(el.dataset.natalBody)];
+        bindTileClick(el, () => openDetailSheet(window.ZnakEngine.getNatalDetail('body', b, d)));
+      });
+
+      resEl.querySelectorAll('[data-natal-el]').forEach(el => {
+        bindTileClick(el, () => openDetailSheet(window.ZnakEngine.getNatalDetail('element', { key: el.dataset.natalEl }, d)));
+      });
+
+      resEl.querySelectorAll('[data-natal-asp]').forEach(el => {
+        const a = d.aspects[Number(el.dataset.natalAsp)];
+        bindTileClick(el, () => openDetailSheet(window.ZnakEngine.getNatalDetail('aspect', a, d)));
       });
     } catch (err) {
       resEl.innerHTML = '';
@@ -777,16 +979,16 @@
         ? `<span>${d.person1.sun.glyph} ${esc(d.person1.sun.ru)}</span><span style="color:var(--gold)">✦</span><span>${d.person2.sun.glyph} ${esc(d.person2.sun.ru)}</span>`
         : `<span>${d.sign1.glyph} ${esc(d.sign1.ru)}</span><span style="color:var(--gold)">✦</span><span>${d.sign2.glyph} ${esc(d.sign2.ru)}</span>`;
 
-      const factorsHtml = (d.factors || []).map(f => {
+      const factorsHtml = (d.factors || []).map((f, idx) => {
         const bar = (typeof f.score === 'number' && f.max_score)
           ? `<div class="factor-bar"><i style="width:${Math.round((f.score / f.max_score) * 100)}%"></i></div>`
           : '';
         const meta = f.pair ? `${esc(f.pair)}${f.aspect ? ' · ' + esc(f.aspect) : ''}` : '';
         return `
-          <div class="factor-card">
+          <div class="factor-card clickable-tile" data-compat-factor="${idx}">
             <div class="factor-head">
               <div class="factor-title">${f.icon || '✨'} ${esc(f.title)}</div>
-              ${meta ? `<div class="factor-meta">${meta}</div>` : ''}
+              <div class="factor-meta">${meta} <span style="color:var(--gold)">›</span></div>
             </div>
             ${bar}
             <p class="block-text">${esc(f.text)}</p>
@@ -795,14 +997,23 @@
       }).join('');
 
       resEl.innerHTML = `
-        <div class="glass-card hero-card compat-hero">
+        <div class="glass-card hero-card compat-hero clickable-tile" data-compat-score="1">
           <div class="compat-pair-badges">${pairHeader}</div>
           ${gaugeSvg(d.score, d.score + '%', 'союз', true)}
           <p class="compat-verdict">${esc(d.verdict)}</p>
+          <div style="margin-top:8px"><span class="tile-cue">общий разбор союза <span class="chev">›</span></span></div>
         </div>
         ${factorsHtml}
         <p class="muted-note" style="padding:0 4px">${esc(d.disclaimer)}</p>
       `;
+
+      bindTileClick(resEl.querySelector('[data-compat-score]'), () => {
+        openDetailSheet(window.ZnakEngine.getCompatDetail('score', null, d));
+      });
+      resEl.querySelectorAll('[data-compat-factor]').forEach(el => {
+        const f = d.factors[Number(el.dataset.compatFactor)];
+        bindTileClick(el, () => openDetailSheet(window.ZnakEngine.getCompatDetail('factor', f, d)));
+      });
     } catch (err) {
       resEl.innerHTML = '';
       errEl.textContent = err.message;
@@ -818,4 +1029,8 @@
   initSignStrip();
   initCompatSelects();
   loadToday(currentSign);
+  const startTab = resolveInitialTab();
+  if (startTab !== 'today') {
+    switchTab(startTab, true);
+  }
 })();

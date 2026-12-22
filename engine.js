@@ -893,7 +893,485 @@
     throw new Error('Передайте две даты рождения или два знака зодиака.');
   }
 
-  const api = { init, buildToday, buildTarot, buildNatal, buildCompat, searchCities };
+
+  // ---- Rich Detail Sheet Generators (for interactive clickable tiles) ----
+  const PHASE_DETAILS = {
+    new: {
+      meaning: 'Точка обнуления лунного цикла: энергии ещё немного, зато хорошо слышны истинные желания и новые идеи.',
+      support: 'Фиксируйте планы на месяц, формулируйте намерения и начинайте с малого, без перегрузки.',
+      avoid: 'Не форсируйте события и не требуйте мгновенного результата в первые сутки цикла.',
+    },
+    waxing_crescent: {
+      meaning: 'Энергия постепенно прибывает: первые шаги даются легче, а задумки начинают обретать форму.',
+      support: 'Делайте конкретные стартовые действия, собирайте информацию и тестируйте гипотезы.',
+      avoid: 'Не распыляйтесь на десять задач сразу — выберите 1–2 приоритета.',
+    },
+    first_quarter: {
+      meaning: 'Фаза проверки на прочность: обстоятельства подталкивают к решению и активному действию.',
+      support: 'Проявляйте инициативу, устраняйте мелкие препятствия и закрепляйте договорённости.',
+      avoid: 'Не отступайте при первом сопротивлении и не вступайте в споры ради самого спора.',
+    },
+    waxing_gibbous: {
+      meaning: 'Пик подготовки перед кульминацией: время доводить начатое до качества и уточнять детали.',
+      support: 'Шлифуйте рабочие проекты, корректируйте планы и используйте высокий запас сил.',
+      avoid: 'Не бросайте дела на 90% готовности и не перегружайте нервную систему перфекционизмом.',
+    },
+    full: {
+      meaning: 'Кульминация лунного месяца: эмоции, интуиция и результаты прошлых шагов максимально проявлены.',
+      support: 'Подводите промежуточные итоги, замечайте скрытые детали и направляйте энергию в творчество.',
+      avoid: 'Не принимайте импульсивных решений на пике эмоций и берегите сон.',
+    },
+    waning_gibbous: {
+      meaning: 'Время осмысления и обмена опытом: напряжение спадает, приходит ясность, что реально работает.',
+      support: 'Делитесь знаниями, закрывайте хвосты, благодарите и систематизируйте результаты.',
+      avoid: 'Не начинайте тяжёлые долгосрочные авантюры на спаде энергии.',
+    },
+    last_quarter: {
+      meaning: 'Фаза пересмотра и освобождения: легко отпустить лишние обязательства и устаревшие сценарии.',
+      support: 'Наводите порядок в делах, бюджете и пространстве, завершайте старые задачи.',
+      avoid: 'Не цепляйтесь за то, что уже отработало свой ресурс.',
+    },
+    waning_crescent: {
+      meaning: 'Тихий финал лунного месяца: организм и психика просят восстановления перед новым циклом.',
+      support: 'Отдыхайте, анализируйте опыт месяца, снижайте темп и берегите силы.',
+      avoid: 'Не перерабатывайте и не ввязывайтесь в чужие конфликты.',
+    },
+  };
+
+  const ELEMENT_DETAILS = {
+    fire: {
+      ru: 'Огонь',
+      meaning: 'Импульс, смелость, лидерство и способность зажигать идеи. Даёт драйв, скорость и прямоту.',
+      support: 'Действуйте решительно, берите инициативу и переводите вдохновение в конкретный шаг.',
+      avoid: 'Не сгорайте на старте и делайте паузу перед резкими словами.',
+    },
+    earth: {
+      ru: 'Земля',
+      meaning: 'Практичность, устойчивость, терпение и умение доводить дело до осязаемого результата.',
+      support: 'Опирайтесь на факты, структуру, график и пошаговый план.',
+      avoid: 'Не застревайте в упрямстве и оставляйте место для гибкости.',
+    },
+    air: {
+      ru: 'Воздух',
+      meaning: 'Интеллект, общение, гибкость и быстрые связи между идеями и людьми.',
+      support: 'Обсуждайте, договаривайтесь, ищите нестандартные решения и новые контакты.',
+      avoid: 'Не тоните в бесконечных размышлениях без перехода к делу.',
+    },
+    water: {
+      ru: 'Вода',
+      meaning: 'Глубина, интуиция, эмпатия и тонкое чувствование скрытых процессов.',
+      support: 'Доверяйте внутреннему отклику, берегите эмоциональные границы и действуйте мягко.',
+      avoid: 'Не растворяйтесь в чужих переживаниях и не принимайте всё слишком близко к сердцу.',
+    },
+  };
+
+  const ASPECT_DETAILS = {
+    conjunction: {
+      meaning: 'Соединение усиливает и сплавляет энергии воедино — тема дня звучит ярко и концентрированно.',
+      support: 'Направляйте сфокусированную энергию в одно главное дело.',
+      avoid: 'Не теряйте объективность из-за чрезмерной вовлечённости.',
+    },
+    sextile: {
+      meaning: 'Секстиль открывает мягкое окно возможностей: обстоятельства помогают, если вы делаете шаг навстречу.',
+      support: 'Ловите удачные совпадения, пишите нужным людям и проявляйте лёгкую инициативу.',
+      avoid: 'Не ждите, что всё сложится совсем без вашего участия.',
+    },
+    trine: {
+      meaning: 'Трин создаёт естественный поток и гармонию — многое складывается плавно и без лишнего трения.',
+      support: 'Используйте лёгкость момента для важных переговоров, творчества и укрепления связей.',
+      avoid: 'Не расслабляйтесь настолько, чтобы упустить удачный шанс.',
+    },
+    square: {
+      meaning: 'Квадрат даёт рабочее напряжение и вызов: через преодоление приходит заметный рост.',
+      support: 'Действуйте структурно, снижайте градус споров и переводите напряжение в конкретный результат.',
+      avoid: 'Не ломайте стены лбом и не реагируйте на провокации.',
+    },
+    opposition: {
+      meaning: 'Оппозиция подсвечивает баланс между «я» и «другие» — важно увидеть картину с двух сторон.',
+      support: 'Ищите компромисс, слушайте обратную связь и удерживайте внутреннее равновесие.',
+      avoid: 'Не уходите в крайности и принцип «всё или ничего».',
+    },
+    none: {
+      meaning: 'Нейтральный фон без жёстких зацепок: вы сами задаёте ритм и настроение этого дня.',
+      support: 'Следуйте собственному плану без оглядки на внешнюю суету.',
+      avoid: 'Не ищите скрытых подвохов там, где всё спокойно.',
+    },
+  };
+
+  const PLANET_ARCHETYPES = {
+    sun: 'Солнце отвечает за ваше ядро личности, жизненную силу, самовыражение и главную точку опоры.',
+    moon: 'Луна отражает эмоциональный мир, привычки, интуицию и то, что даёт чувство безопасности.',
+    mercury: 'Меркурий управляет мышлением, речью, обучением, переговорами и обработкой информации.',
+    venus: 'Венера показывает язык любви, эстетический вкус, притяжение и отношение к ресурсам.',
+    mars: 'Марс отвечает за энергию действия, смелость, мотивацию, границы и способ преодолевать преграды.',
+    jupiter: 'Юпитер символизирует рост, масштаб, удачу, мировоззрение и зоны естественного расширения.',
+    saturn: 'Сатурн задаёт структуру, зрелость, дисциплину, ответственность и долгие прочные результаты.',
+  };
+
+  const SPHERE_META = {
+    quest: { icon: '⚔️', title: 'Задача дня', sub: 'Главный фокус и практический вектор', cta: { label: 'Вытянуть карту Таро', tab: 'tarot' } },
+    buff:  { icon: '✨', title: 'Фон и энергия дня', sub: 'Настроение, ритм и скрытый ресурс', cta: { label: 'Открыть натальную карту', tab: 'natal' } },
+    love:  { icon: '💬', title: 'Любовь и общение', sub: 'Отношения, контакты и эмоциональный тон', cta: { label: 'Проверить совместимость', tab: 'compat' } },
+    money: { icon: '💰', title: 'Финансы и дела', sub: 'Ресурсы, решения и материальный контур', cta: { label: 'Спросить Таро «Да / Нет»', tab: 'tarot' } },
+    taboo: { icon: '🚫', title: 'Запрет дня', sub: 'Зона риска, которую лучше обойти стороной', cta: null },
+  };
+
+  function getTodayDetail(kind, data) {
+    if (!data) return null;
+    const dateBadge = data.weekday_ru + ', ' + data.date_ru;
+    const s = signObj(data.sign.key);
+    const elInfo = ELEMENT_DETAILS[data.sign.element] || ELEMENT_DETAILS.fire;
+
+    if (kind === 'sign') {
+      return {
+        icon: data.sign.glyph,
+        title: data.sign.ru + ' · ' + data.sign.cls,
+        subtitle: 'Знак дня и ваш архетип · ' + dateBadge,
+        badge: 'Стихия: ' + data.sign.element_ru,
+        summary: data.headline,
+        sections: [
+          { label: 'Архетип знака', text: s.archetype || data.sign.sub },
+          { label: 'Сильная сторона', text: s.strength || elInfo.meaning },
+          { label: 'Уязвимая точка', text: s.weakness || elInfo.avoid },
+          { label: 'Управитель и стихия', text: 'Управитель: ' + data.sign.ruler + '. ' + elInfo.meaning },
+        ],
+        support: elInfo.support,
+        avoid: elInfo.avoid,
+        cta: { label: 'Построить натальную карту', tab: 'natal' },
+      };
+    }
+
+    if (kind === 'luck') {
+      const lk = data.luck;
+      const tierText = lk >= 8
+        ? 'Высокий энергетический индекс: день благоволит смелым шагам, инициативам и важным разговорам.'
+        : lk >= 5
+          ? 'Ровный рабочий ритм: результат напрямую зависит от вашей последовательности и внимания к деталям.'
+          : 'Энергосберегающий режим: лучше закрывать проверенные задачи и не распыляться на авантюры.';
+      return {
+        icon: '🍀',
+        title: 'Индекс удачи: ' + lk + ' из 10',
+        subtitle: data.sign.ru + ' · ' + dateBadge,
+        badge: lk >= 8 ? 'Пик потока' : lk >= 5 ? 'Стабильный ритм' : 'Бережный режим',
+        summary: data.luck_note + '. ' + tierText,
+        sections: [
+          { label: 'Как использовать ритм дня', text: data.blocks.buff },
+          { label: 'Главный практический шаг', text: data.blocks.quest },
+        ],
+        support: lk >= 8 ? 'Решайте задачи, которые долго откладывали, и выходите на связь с нужными людьми.' : 'Держитесь понятного плана и делайте ставку на качество, а не на скорость.',
+        avoid: data.blocks.taboo,
+        cta: { label: 'Вытянуть карту дня', tab: 'tarot' },
+      };
+    }
+
+    if (kind === 'moon') {
+      const phInfo = PHASE_DETAILS[data.moon.phase_key] || PHASE_DETAILS.full;
+      const moonInText = cStr('astro', 'moon_in', data.moon.sign_key);
+      return {
+        icon: '🌙',
+        title: data.moon.phase_name + ' · ' + data.moon.lunar_day + '-й лунный день',
+        subtitle: 'Луна в ' + data.moon.sign_prep + ' ' + data.moon.sign_glyph + ' · ' + dateBadge,
+        badge: 'Лунный ритм',
+        summary: phInfo.meaning,
+        sections: [
+          { label: 'Луна в знаке ' + data.moon.sign_ru, text: moonInText || data.moon.aspect_line },
+          { label: 'Настрой фазы', text: data.moon.quip || phInfo.meaning },
+          { label: 'Влияние на ваш знак (' + data.moon.aspect_name + ')', text: data.moon.aspect_line },
+        ],
+        support: phInfo.support,
+        avoid: phInfo.avoid,
+        cta: { label: 'Посмотреть Луну в Натале', tab: 'natal' },
+      };
+    }
+
+    if (kind === 'moon_aspect') {
+      const aspInfo = ASPECT_DETAILS[data.moon.aspect_key] || ASPECT_DETAILS.none;
+      return {
+        icon: '🌗',
+        title: 'Луна в ' + data.moon.sign_prep + ' · ' + data.moon.aspect_name,
+        subtitle: 'Аспект к знаку ' + data.sign.ru + ' · ' + dateBadge,
+        badge: 'Эмоциональный фон',
+        summary: data.moon.aspect_line,
+        sections: [
+          { label: 'Природа аспекта', text: aspInfo.meaning },
+          { label: 'Лунный контекст', text: data.moon.phase_name + ', ' + data.moon.lunar_day + '-й лунный день.' },
+        ],
+        support: aspInfo.support,
+        avoid: aspInfo.avoid,
+        cta: { label: 'Проверить союз по Луне', tab: 'compat' },
+      };
+    }
+
+    if (kind === 'day_number') {
+      const lifeRef = cGet('numbers', 'life', String(data.day_number));
+      return {
+        icon: '🔢',
+        title: 'Число дня: ' + data.day_number,
+        subtitle: (data.day_number_personal ? 'Персональный расчёт по вашей дате' : 'Общая вибрация даты') + ' · ' + dateBadge,
+        badge: lifeRef && lifeRef.title ? '«' + lifeRef.title + '»' : 'Нумерология',
+        summary: data.day_number_text || 'Число задаёт главный ритм решений и событий сегодняшнего дня.',
+        sections: [
+          { label: 'Характер числа ' + data.day_number, text: (lifeRef && lifeRef.text) ? lifeRef.text : 'Это число помогает точнее расставить акценты в делах и общении.' },
+          { label: 'Как сделать расчёт персональным', text: data.day_number_personal ? 'Сейчас число рассчитано индивидуально по вашей дате рождения из вкладки «Натал».' : 'Укажите дату рождения во вкладке «Натал», и число дня автоматически станет персональным.' },
+        ],
+        support: 'Сверяйте ключевые решения с темой числа ' + data.day_number + ' и не спешите с лишними обязательствами.',
+        avoid: 'Не идите против естественного темпа дня — перегруз снизит эффективность.',
+        cta: { label: 'Настроить дату в Натале', tab: 'natal' },
+      };
+    }
+
+    if (kind === 'mercury') {
+      return {
+        icon: '☿',
+        title: 'Ретроградный Меркурий',
+        subtitle: 'Внимание к документам и связи · ' + dateBadge,
+        badge: 'Особый период',
+        summary: data.mercury_note || 'Период пересмотра, доработок и возвращения к прежним темам.',
+        sections: [
+          { label: 'Что работает лучше всего', text: 'Редактирование текстов, закрытие старых задач, наведение порядка в файлах и повторные переговоры.' },
+        ],
+        support: 'Перепроверяйте даты, адреса, цифры и делайте резервные копии важного.',
+        avoid: 'Не подписывайте сложные документы впопыхах и не ссорьтесь из-за недопонимания в переписке.',
+        cta: null,
+      };
+    }
+
+    if (kind === 'transit') {
+      return {
+        icon: '🪐',
+        title: 'Небо и личный транзит',
+        subtitle: data.sign.ru + ' · ' + dateBadge,
+        badge: 'Планеты сегодня',
+        summary: data.transit,
+        sections: [
+          { label: 'Положение планет на небе', text: data.sky_line },
+          ...(data.sky_news && data.sky_news.length ? [{ label: 'Астрособытия дня', text: data.sky_news.join(' ') }] : []),
+        ],
+        support: 'Учитывайте сферу дома, в котором идёт сегодняшний транзит, — именно там отдача будет выше.',
+        avoid: 'Не игнорируйте сигналы усталости и перегрузки в переломные моменты аспектов.',
+        cta: { label: 'Открыть свою натальную карту', tab: 'natal' },
+      };
+    }
+
+    if (kind.startsWith('block:')) {
+      const bKey = kind.slice(6);
+      const meta = SPHERE_META[bKey];
+      if (!meta) return null;
+      const text = data.blocks[bKey] || '';
+      const isTaboo = bKey === 'taboo';
+      return {
+        icon: meta.icon,
+        title: meta.title,
+        subtitle: data.sign.ru + ' · ' + dateBadge,
+        badge: meta.sub,
+        summary: text,
+        sections: [
+          { label: 'Связь со стихией (' + data.sign.element_ru + ')', text: elInfo.meaning },
+          { label: 'Контекст дня', text: 'Удача сегодня ' + data.luck + '/10, Луна в ' + data.moon.sign_prep + ' (' + data.moon.phase_name + ').' },
+        ],
+        support: isTaboo ? data.blocks.quest : elInfo.support,
+        avoid: isTaboo ? text : data.blocks.taboo,
+        cta: meta.cta,
+      };
+    }
+
+    return null;
+  }
+
+  function getTarotDetail(card, extra) {
+    if (!card) return null;
+    const rev = Boolean(card.reversed);
+    const ynText = card.yn === 'yes' ? 'Склонность к открытию и движению вперёд.' : card.yn === 'no' ? 'Карта советует паузу, проверку или пересмотр.' : 'Ситуация гибкая и зависит от вашего выбора.';
+    const loveNote = rev
+      ? 'В отношениях важно не додумывать за партнёра: мягкий прямой разговор снимет лишнее напряжение.'
+      : 'В общении и чувствах сейчас ценится искренность — опирайтесь на ясные границы и живой интерес.';
+    const workNote = rev
+      ? 'В делах и финансах перепроверьте расчёты и сроки: лучше укрепить базу, чем ускоряться вслепую.'
+      : 'В работе хороший момент перевести идею в действие и зафиксировать конкретный результат.';
+    const innerNote = rev
+      ? 'Перевёрнутое положение указывает на внутренний блок или спешку — дайте себе немного тишины, чтобы увидеть суть.'
+      : 'Прямое положение говорит о свободном течении энергии аркана: доверяйте выбранному курсу.';
+
+    const sections = [];
+    if (extra && extra.verdict) {
+      sections.push({ label: 'Вердикт «Да / Нет»: ' + extra.verdict, text: extra.verdict_line || ynText });
+    }
+    if (extra && extra.label) {
+      sections.push({ label: 'Позиция «' + extra.label + '»', text: extra.frame || 'Показывает ключевой акцент этого этапа.' });
+    }
+    if (card.about) {
+      sections.push({ label: 'Архетип аркана', text: card.about });
+    }
+    sections.push({ label: 'Любовь и отношения', text: loveNote });
+    sections.push({ label: 'Дела и финансы', text: workNote });
+    sections.push({ label: 'Внутреннее состояние', text: innerNote });
+
+    return {
+      icon: '🃏',
+      title: card.roman + ' · ' + card.name,
+      subtitle: 'Положение: ' + card.position_ru + (extra && extra.date_ru ? ' · ' + extra.date_ru : ''),
+      badge: rev ? 'Перевёрнутый аркан' : 'Прямой аркан',
+      summary: card.meaning,
+      sections,
+      support: extra && extra.tip ? extra.tip : (rev ? 'Снизьте темп, перепроверьте детали и вернитесь к сути вопроса.' : 'Действуйте осознанно в ключе этого аркана — сегодня он на вашей стороне.'),
+      avoid: rev ? 'Не принимайте решений из тревоги или желания всё контролировать.' : 'Не откладывайте очевидный шаг из-за лишних сомнений.',
+      cta: { label: 'Сверить с прогнозом дня', tab: 'today' },
+    };
+  }
+
+  function getNatalDetail(kind, item, natalData) {
+    if (!natalData) return null;
+    if (kind === 'body' && item) {
+      const houseArea = item.house ? cStr('transits', 'houses', String(item.house)) : '';
+      const sections = [
+        { label: 'За что отвечает ' + item.ru, text: PLANET_ARCHETYPES[item.id] || '' },
+        { label: item.ru + ' в знаке ' + item.sign_ru + ' (' + item.deg_str + ')', text: item.text },
+      ];
+      if (item.house) {
+        sections.push({
+          label: item.house + '-й дом натальной карты',
+          text: item.house_text || ('Планета проявляется через сферу ' + item.house + '-го дома: ' + houseArea + '.'),
+        });
+      }
+      if (item.retro) {
+        sections.push({
+          label: 'Ретроградность в карте (℞)',
+          text: 'Энергия планеты направлена глубже внутрь: вы дольше обдумываете и перепроверяете эту сферу, но часто находите нестандартные сильные решения.',
+        });
+      }
+      return {
+        icon: item.glyph,
+        title: item.ru + ' в ' + item.sign_prep + ' ' + item.sign_glyph,
+        subtitle: item.deg_str + (item.house ? ' · ' + item.house + '-й дом' : '') + (item.retro ? ' · Ретроградная' : ''),
+        badge: 'Положение планеты',
+        summary: item.text,
+        sections,
+        support: 'Осознанно опирайтесь на качества знака ' + item.sign_ru + ' в темах планеты ' + item.ru + '.',
+        avoid: 'Не подавляйте естественный стиль этой планеты в угоду чужим ожиданиям.',
+        cta: { label: 'Проверить совместимость', tab: 'compat' },
+      };
+    }
+
+    if (kind === 'asc' && natalData.asc) {
+      const asc = natalData.asc;
+      return {
+        icon: '⬆️',
+        title: 'Асцендент в ' + asc.sign_prep + ' ' + asc.sign_glyph,
+        subtitle: asc.deg_str + (natalData.mc ? ' · MC: ' + natalData.mc.sign_ru : ''),
+        badge: 'Точка восхода',
+        summary: asc.text,
+        sections: [
+          { label: 'Что показывает Асцендент', text: 'Это ваша социальная «визитная карточка», манера входа в новые ситуации и первое впечатление, которое вы производите на людей.' },
+          ...(natalData.mc ? [{ label: 'Середина неба (MC) в знаке ' + natalData.mc.sign_ru, text: 'Отражает карьерный вектор, амбиции, репутацию и то, к каким вершинам вы стремитесь в социуме.' }] : []),
+        ],
+        support: 'Используйте сильные качества знака ' + asc.sign_ru + ' при знакомстве, презентации себя и старте новых дел.',
+        avoid: 'Не путайте внешнюю маску Асцендента с глубинной потребностью Солнца и Луны.',
+        cta: null,
+      };
+    }
+
+    if (kind === 'element' && item) {
+      const elKey = item.key;
+      const elInfo = ELEMENT_DETAILS[elKey] || ELEMENT_DETAILS.fire;
+      const cnt = natalData.elements.counts[elKey] || 0;
+      const status = natalData.elements.dominant.key === elKey
+        ? 'Ведущая стихия вашей карты'
+        : cnt <= 1
+          ? 'Дефицитная стихия (точка роста)'
+          : 'Сбалансированное присутствие';
+      return {
+        icon: elKey === 'fire' ? '🔥' : elKey === 'earth' ? '🌿' : elKey === 'air' ? '💨' : '💧',
+        title: 'Стихия «' + elInfo.ru + '» · ' + cnt,
+        subtitle: status,
+        badge: 'Баланс стихий',
+        summary: elInfo.meaning,
+        sections: [
+          { label: 'В вашей натальной карте', text: natalData.elements.dominant.key === elKey ? natalData.elements.dominant.text : (cnt <= 1 && natalData.elements.lacking && natalData.elements.lacking.key === elKey ? natalData.elements.lacking.text : 'Эта стихия гармонично поддерживает остальные элементы карты, не перетягивая одеяло на себя.') },
+        ],
+        support: elInfo.support,
+        avoid: elInfo.avoid,
+        cta: null,
+      };
+    }
+
+    if (kind === 'aspect' && item) {
+      const aspInfo = ASPECT_DETAILS[item.type] || ASPECT_DETAILS.none;
+      return {
+        icon: item.a_glyph + item.b_glyph,
+        title: item.a_ru + ' — ' + item.type_ru + ' — ' + item.b_ru,
+        subtitle: 'Точность (орб): ' + item.orb + '°',
+        badge: 'Натальный аспект',
+        summary: item.text,
+        sections: [
+          { label: 'Механика аспекта (' + item.type_ru + ')', text: aspInfo.meaning },
+          { label: 'Участвующие планеты', text: (PLANET_ARCHETYPES[item.a] || '') + ' ' + (PLANET_ARCHETYPES[item.b] || '') },
+        ],
+        support: aspInfo.support,
+        avoid: aspInfo.avoid,
+        cta: null,
+      };
+    }
+
+    return null;
+  }
+
+  function getCompatDetail(kind, item, compatData) {
+    if (!compatData) return null;
+    if (kind === 'score') {
+      const isDates = compatData.mode === 'dates';
+      const pairTitle = isDates
+        ? compatData.person1.sun.ru + ' + ' + compatData.person2.sun.ru
+        : compatData.sign1.ru + ' + ' + compatData.sign2.ru;
+      return {
+        icon: '💞',
+        title: 'Союз: ' + pairTitle + ' (' + compatData.score + '%)',
+        subtitle: isDates ? 'Синастрия по датам рождения' : 'Совместимость знаков зодиака',
+        badge: compatData.score >= 75 ? 'Сильное притяжение' : compatData.score >= 50 ? 'Перспективный баланс' : 'Точка роста',
+        summary: compatData.verdict,
+        sections: [
+          { label: 'Из чего складывается оценка', text: isDates ? 'Учтены аспекты Солнца (характер), Луны (быт и эмоции), перекрёстные связи Венеры и Марса (притяжение) и числа жизненного пути.' : 'Учтены стихийная химия, динамика модальностей, главная зона трения и практический патч для пары.' },
+        ],
+        support: 'Опирайтесь на те факторы, где у пары максимальный балл, и открыто проговаривайте ожидания.',
+        avoid: 'Не воспринимайте проценты как приговор — осознанный диалог всегда сильнее любого прогноза.',
+        cta: { label: 'Открыть натальную карту', tab: 'natal' },
+      };
+    }
+
+    if (kind === 'factor' && item) {
+      const hints = {
+        sun: { sup: 'Поддерживайте цели и личную свободу друг друга — тогда характеры будут усиливать пару.', av: 'Не соревнуйтесь за лидерство там, где можно разделить зоны ответственности.' },
+        moon: { sup: 'Создайте общие тёплые бытовые ритуалы и бережно относитесь к эмоциональному отдыху друг друга.', av: 'Не обесценивайте чувства и привычки партнёра в усталом состоянии.' },
+        vm1: { sup: 'Чаще выражайте симпатию, инициативу и благодарность на языке, который понятен партнёру.', av: 'Не переходите в молчаливые обиды вместо живого проявления чувств.' },
+        vm2: { sup: 'Направляйте совместную энергию в общие впечатления, поездки и активные дела.', av: 'Не путайте страсть с борьбой за контроль.' },
+        numbers: { sup: 'Сверяйте долгосрочные планы и темп жизни — так различия станут взаимодополнением.', av: 'Не требуйте, чтобы партнёр шёл к целям ровно таким же способом, как вы.' },
+        chemistry: { sup: 'Подпитывайте природный интерес пары общими проектами и сменой обстановки.', av: 'Не давайте рутине погасить живую искру.' },
+        dynamics: { sup: 'Договоритесь заранее, кто запускает идеи, а кто доводит их до результата.', av: 'Не спорьте о темпе без согласования общей цели.' },
+        bug: { sup: 'Замечайте этот сценарий на раннем этапе и переводите его в юмор и спокойный разговор.', av: 'Не повторяйте старую реакцию на автопилоте.' },
+        advice: { sup: 'Внедрите этот совет как маленькое правило пары на ближайшую неделю.', av: 'Не ждите, что изменения произойдут сами без первого шага.' },
+      };
+      const h = hints[item.id] || { sup: 'Обсуждайте эту грань отношений спокойно и с интересом к позиции партнёра.', av: 'Не копите мелкие недосказанности.' };
+      const scoreNote = (typeof item.score === 'number' && item.max_score)
+        ? 'Оценка фактора: ' + item.score + ' из ' + item.max_score + ' (' + Math.round((item.score / item.max_score) * 100) + '%).'
+        : 'Ключевая характеристика взаимодействия вашей пары.';
+      return {
+        icon: item.icon || '✨',
+        title: item.title,
+        subtitle: item.pair ? item.pair + (item.aspect ? ' · ' + item.aspect : '') : 'Детальный разбор союза',
+        badge: (typeof item.score === 'number' && item.max_score) ? item.score + '/' + item.max_score + ' баллов' : 'Анализ пары',
+        summary: item.text,
+        sections: [
+          { label: 'Вклад в совместимость', text: scoreNote },
+        ],
+        support: h.sup,
+        avoid: h.av,
+        cta: { label: 'Спросить Таро о паре', tab: 'tarot' },
+      };
+    }
+
+    return null;
+  }
+
+  const api = { init, buildToday, buildTarot, buildNatal, buildCompat, searchCities, getTodayDetail, getTarotDetail, getNatalDetail, getCompatDetail };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.ZnakEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
