@@ -20,7 +20,7 @@
           <div class="brand-sub" id="topbar-date">Загрузка неба…</div>
         </div>
       </div>
-      <div class="topbar-badge" id="topbar-moon" title="Фаза Луны">🌙</div>
+      <button type="button" class="topbar-badge clickable-pill" id="topbar-moon" title="Фаза Луны — нажмите для разбора">🌙</button>
     </header>
 
     <main class="views">
@@ -162,6 +162,26 @@
       </button>
     </nav>
   </div>
+
+
+  <!-- ==================== DETAIL BOTTOM SHEET ==================== -->
+  <div class="sheet-backdrop" id="sheet-backdrop" aria-hidden="true"></div>
+  <aside class="detail-sheet" id="detail-sheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="sheet-title">
+    <div class="sheet-drag-zone" id="sheet-drag-zone">
+      <div class="sheet-handle"></div>
+    </div>
+    <div class="sheet-head">
+      <div class="sheet-head-left">
+        <div class="sheet-icon" id="sheet-icon">✨</div>
+        <div>
+          <h3 class="sheet-title" id="sheet-title">Подробный разбор</h3>
+          <div class="sheet-sub" id="sheet-sub"></div>
+        </div>
+      </div>
+      <button type="button" class="sheet-close" id="sheet-close" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </aside>
 
   <script src="./engine.js"></script>
   <script src="./app.js"></script>
