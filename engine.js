@@ -1,0 +1,899 @@
+(function (global) {
+  'use strict';
+
+  const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const WEEKDAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+  const SIGN_ORDER = ['aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo', 'libra', 'scorpio', 'sagittarius', 'capricorn', 'aquarius', 'pisces'];
+  const STARTS = [
+    [[1, 20], 'aquarius'], [[2, 19], 'pisces'], [[3, 21], 'aries'], [[4, 20], 'taurus'],
+    [[5, 21], 'gemini'], [[6, 21], 'cancer'], [[7, 23], 'leo'], [[8, 23], 'virgo'],
+    [[9, 23], 'libra'], [[10, 23], 'scorpio'], [[11, 22], 'sagittarius'], [[12, 22], 'capricorn'],
+  ];
+  const SYNODIC = 29.530588853;
+  const PLANETS = ['sun', 'mercury', 'venus', 'mars', 'jupiter', 'saturn'];
+  const BODIES = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn'];
+  const BODY_RU = { sun: 'Солнце', moon: 'Луна', mercury: 'Меркурий', venus: 'Венера', mars: 'Марс', jupiter: 'Юпитер', saturn: 'Сатурн' };
+  const BODY_GLYPH = { sun: '☉', moon: '☽', mercury: '☿', venus: '♀', mars: '♂', jupiter: '♃', saturn: '♄' };
+  const ASPECT_ANGLES = [['conjunction', 0], ['sextile', 60], ['square', 90], ['trine', 120], ['opposition', 180]];
+  const ORBS = { conjunction: 8.0, opposition: 8.0, trine: 7.0, square: 7.0, sextile: 5.0 };
+  const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'];
+
+  const MERCURY_RETRO = [
+    ['2026-02-26', '2026-03-20'], ['2026-06-29', '2026-07-23'], ['2026-10-24', '2026-11-13'],
+    ['2027-02-09', '2027-03-03'], ['2027-06-10', '2027-07-04'], ['2027-10-07', '2027-10-28'],
+  ];
+
+  const EL = {
+    mercury: [48.3313, 3.24587e-5, 7.0047, 5.00e-8, 29.1241, 1.01444e-5, 0.387098, 0.205635, 5.59e-10, 168.6562, 4.0923344368],
+    venus:   [76.6799, 2.46590e-5, 3.3946, 2.75e-8, 54.8910, 1.38374e-5, 0.723330, 0.006773, -1.302e-9, 48.0052, 1.6021302244],
+    mars:    [49.5574, 2.11081e-5, 1.8497, -1.78e-8, 286.5016, 2.92961e-5, 1.523688, 0.093405, 2.516e-9, 18.6021, 0.5240207766],
+    jupiter: [100.4542, 2.76854e-5, 1.3030, -1.557e-7, 273.8777, 1.64505e-5, 5.20256, 0.048498, 4.469e-9, 19.8950, 0.0830853001],
+    saturn:  [113.6634, 2.38980e-5, 2.4886, -1.081e-7, 339.3939, 2.97661e-5, 9.55475, 0.055546, -9.499e-9, 316.9670, 0.0334442282],
+  };
+
+  let BANKS = {};
+  let CITIES = {};
+  let ALIASES = {};
+
+  function init(banks, citiesObj) {
+    BANKS = banks || {};
+    CITIES = (citiesObj && citiesObj.cities) || {};
+    ALIASES = (citiesObj && citiesObj.aliases) || {};
+  }
+
+  function cGet(...keys) {
+    let cur = BANKS;
+    for (const k of keys) {
+      if (cur == null || typeof cur !== 'object' || !(k in cur)) return undefined;
+      cur = cur[k];
+    }
+    return cur;
+  }
+
+  function cStr(...keys) {
+    const v = cGet(...keys);
+    return typeof v === 'string' ? v : '';
+  }
+
+  function cLst(...keys) {
+    const v = cGet(...keys);
+    return Array.isArray(v) ? v : [];
+  }
+
+  function mod(x, m) {
+    return ((x % m) + m) % m;
+  }
+
+  function rad(deg) {
+    return (mod(deg, 360) * Math.PI) / 180;
+  }
+
+  // ---- Dates (Moscow UTC+3) ----
+  function todayMsk() {
+    const now = new Date();
+    const msk = new Date(now.getTime() + 3 * 3600 * 1000);
+    return { y: msk.getUTCFullYear(), m: msk.getUTCMonth() + 1, d: msk.getUTCDate() };
+  }
+
+  function isoDate(dt) {
+    return String(dt.y).padStart(4, '0') + '-' + String(dt.m).padStart(2, '0') + '-' + String(dt.d).padStart(2, '0');
+  }
+
+  function toOrdinal(dt) {
+    // Python date.toordinal(): 0001-01-01 = 1; 1970-01-01 = 719163
+    const ms = Date.UTC(dt.y, dt.m - 1, dt.d);
+    return Math.floor(ms / 86400000) + 719163;
+  }
+
+  function addDays(dt, delta) {
+    const ms = Date.UTC(dt.y, dt.m - 1, dt.d) + delta * 86400000;
+    const u = new Date(ms);
+    return { y: u.getUTCFullYear(), m: u.getUTCMonth() + 1, d: u.getUTCDate() };
+  }
+
+  function weekdayRu(dt) {
+    const w = new Date(Date.UTC(dt.y, dt.m - 1, dt.d)).getUTCDay();
+    const s = WEEKDAYS[w];
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function dateRu(dt) {
+    return dt.d + ' ' + MONTHS[dt.m - 1];
+  }
+
+  function parseAnyDate(text) {
+    const t = String(text || '').trim();
+    if (!t) return null;
+    let y, m, d;
+    let m1 = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m1) {
+      y = +m1[1]; m = +m1[2]; d = +m1[3];
+    } else {
+      m1 = t.match(/^(\d{1,2})[.\-/ ,]+(\d{1,2})[.\-/ ,]+(\d{4}|\d{2})$/);
+      if (!m1) return null;
+      d = +m1[1]; m = +m1[2]; y = +m1[3];
+      if (y < 100) y += y >= 30 ? 1900 : 2000;
+    }
+    const test = new Date(Date.UTC(y, m - 1, d));
+    if (test.getUTCFullYear() !== y || test.getUTCMonth() + 1 !== m || test.getUTCDate() !== d) return null;
+    if (y < 1900 || y > 2100) return null;
+    return { y, m, d };
+  }
+
+  function signByDate(d, m) {
+    if (m < 1 || (m === 1 && d < 20)) return 'capricorn';
+    let res = 'aquarius';
+    for (const [[sm, sd], key] of STARTS) {
+      if (m > sm || (m === sm && d >= sd)) res = key;
+    }
+    return res;
+  }
+
+  // ---- Deterministic PRNG ----
+  function makeRng(...parts) {
+    const s = parts.join('|');
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    let a = h || 1;
+    return function next() {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function randInt(rng, lo, hi) {
+    return lo + Math.floor(rng() * (hi - lo + 1));
+  }
+
+  function cyc(bank, key, ordinal, shift = 0) {
+    if (!bank || !bank.length) return '';
+    const n = bank.length;
+    const order = Array.from({ length: n }, (_, i) => i);
+    const rng = makeRng('order', key, n);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+    }
+    return bank[order[mod(ordinal + shift, n)]];
+  }
+
+  function luck(sign, dt) {
+    return randInt(makeRng('luck', isoDate(dt), sign), 2, 10);
+  }
+
+  // ---- Astronomy ----
+  function jdOf(dt, hour = 12.0) {
+    return toOrdinal(dt) + 1721424.5 + hour / 24.0;
+  }
+
+  function jdFromUtcMs(ms) {
+    return ms / 86400000 + 2440587.5;
+  }
+
+  function moonLon(jd) {
+    const T = (jd - 2451545.0) / 36525.0;
+    const Lp = 218.3164477 + 481267.88123421 * T;
+    const D  = 297.8501921 + 445267.1114034 * T;
+    const M  = 357.5291092 + 35999.0502909 * T;
+    const Mp = 134.9633964 + 477198.8675055 * T;
+    const F  = 93.2720950  + 483202.0175233 * T;
+    const lon = Lp
+      + 6.288774 * Math.sin(rad(Mp))
+      + 1.274027 * Math.sin(rad(2 * D - Mp))
+      + 0.658314 * Math.sin(rad(2 * D))
+      + 0.213618 * Math.sin(rad(2 * Mp))
+      - 0.185116 * Math.sin(rad(M))
+      - 0.114332 * Math.sin(rad(2 * F))
+      + 0.058793 * Math.sin(rad(2 * D - 2 * Mp))
+      + 0.057066 * Math.sin(rad(2 * D - M - Mp))
+      + 0.053322 * Math.sin(rad(2 * D + Mp))
+      + 0.045758 * Math.sin(rad(2 * D - M));
+    return mod(lon, 360.0);
+  }
+
+  function sunLon(jd) {
+    const T = (jd - 2451545.0) / 36525.0;
+    const L0 = 280.46646 + 36000.76983 * T;
+    const M = 357.52911 + 35999.05029 * T;
+    const C = (1.914602 - 0.004817 * T) * Math.sin(rad(M))
+      + 0.019993 * Math.sin(rad(2 * M))
+      + 0.000289 * Math.sin(rad(3 * M));
+    return mod(L0 + C, 360.0);
+  }
+
+  function moonAge(dt) {
+    const jd = jdOf(dt);
+    return (mod(moonLon(jd) - sunLon(jd), 360.0) / 360.0) * SYNODIC;
+  }
+
+  function moonPhase(dt) {
+    const a = moonAge(dt);
+    const edges = [
+      [1.85, 'new'], [5.54, 'waxing_crescent'], [9.23, 'first_quarter'], [12.92, 'waxing_gibbous'],
+      [16.61, 'full'], [20.30, 'waning_gibbous'], [23.99, 'last_quarter'], [27.68, 'waning_crescent'],
+    ];
+    for (const [edge, key] of edges) {
+      if (a < edge) return key;
+    }
+    return 'new';
+  }
+
+  function lunarDay(dt) {
+    return Math.min(30, Math.floor(moonAge(dt)) + 1);
+  }
+
+  function moonSign(dt) {
+    return mod(Math.floor(moonLon(jdOf(dt)) / 30), 12);
+  }
+
+  function aspectBetween(a, b) {
+    const ia = typeof a === 'string' ? SIGN_ORDER.indexOf(a) : a;
+    const ib = typeof b === 'string' ? SIGN_ORDER.indexOf(b) : b;
+    const diff = mod(ia - ib, 12);
+    return { 0: 'conjunction', 2: 'sextile', 10: 'sextile', 3: 'square', 9: 'square', 4: 'trine', 8: 'trine', 6: 'opposition' }[diff] || 'none';
+  }
+
+  function kepler(M, e) {
+    const Er = rad(M);
+    let x = Er + e * Math.sin(Er) * (1.0 + e * Math.cos(Er));
+    for (let k = 0; k < 12; k++) {
+      const dx = (x - e * Math.sin(x) - Er) / (1.0 - e * Math.cos(x));
+      x -= dx;
+      if (Math.abs(dx) < 1e-9) break;
+    }
+    return x;
+  }
+
+  function sunGeo(d) {
+    const w = 282.9404 + 4.70935e-5 * d;
+    const e = 0.016709 - 1.151e-9 * d;
+    const M = 356.0470 + 0.9856002585 * d;
+    const Ea = kepler(M, e);
+    const xv = Math.cos(Ea) - e;
+    const yv = Math.sqrt(1 - e * e) * Math.sin(Ea);
+    const v = Math.atan2(yv, xv);
+    const r = Math.hypot(xv, yv);
+    return [mod((v * 180) / Math.PI + w, 360.0), r];
+  }
+
+  function planetLon(planet, jd) {
+    if (planet === 'sun') return sunLon(jd);
+    if (planet === 'moon') return moonLon(jd);
+    const d = jd - 2451543.5;
+    let [N, dN, i, di, w, dw, a, e, de, M, dM] = EL[planet];
+    N += dN * d; i += di * d; w += dw * d; e += de * d; M += dM * d;
+    const Ea = kepler(M, e);
+    const xv = a * (Math.cos(Ea) - e);
+    const yv = a * Math.sqrt(1 - e * e) * Math.sin(Ea);
+    const v = Math.atan2(yv, xv);
+    const r = Math.hypot(xv, yv);
+    const Nr = (N * Math.PI) / 180;
+    const ir = (i * Math.PI) / 180;
+    const vw = v + (w * Math.PI) / 180;
+    let xh = r * (Math.cos(Nr) * Math.cos(vw) - Math.sin(Nr) * Math.sin(vw) * Math.cos(ir));
+    let yh = r * (Math.sin(Nr) * Math.cos(vw) + Math.cos(Nr) * Math.sin(vw) * Math.cos(ir));
+    if (planet === 'jupiter' || planet === 'saturn') {
+      const Mj = 19.8950 + 0.0830853001 * d;
+      const Ms = 316.9670 + 0.0334442282 * d;
+      const pert = planet === 'jupiter'
+        ? (-0.332 * Math.sin(rad(2 * Mj - 5 * Ms - 67.6)) - 0.056 * Math.sin(rad(2 * Mj - 2 * Ms + 21))
+          + 0.042 * Math.sin(rad(3 * Mj - 5 * Ms + 21)) - 0.036 * Math.sin(rad(Mj - 2 * Ms))
+          + 0.022 * Math.cos(rad(Mj - Ms)) + 0.023 * Math.sin(rad(2 * Mj - 3 * Ms + 52))
+          - 0.016 * Math.sin(rad(Mj - 5 * Ms - 69)))
+        : (0.812 * Math.sin(rad(2 * Mj - 5 * Ms - 67.6)) - 0.229 * Math.cos(rad(2 * Mj - 4 * Ms - 2))
+          + 0.119 * Math.sin(rad(Mj - 2 * Ms - 3)) + 0.046 * Math.sin(rad(2 * Mj - 6 * Ms - 69))
+          + 0.014 * Math.sin(rad(Mj - 3 * Ms + 32)));
+      const lonh = Math.atan2(yh, xh) + (pert * Math.PI) / 180;
+      const rxy = Math.hypot(xh, yh);
+      xh = rxy * Math.cos(lonh);
+      yh = rxy * Math.sin(lonh);
+    }
+    const [slon, sr] = sunGeo(d);
+    const xg = xh + sr * Math.cos((slon * Math.PI) / 180);
+    const yg = yh + sr * Math.sin((slon * Math.PI) / 180);
+    const lon = (Math.atan2(yg, xg) * 180) / Math.PI + 3.82394e-5 * d;
+    return mod(lon, 360.0);
+  }
+
+  function planetSign(planet, dt, hour = 12.0) {
+    return mod(Math.floor(planetLon(planet, jdOf(dt, hour)) / 30), 12);
+  }
+
+  function planetRetro(planet, dt) {
+    if (planet === 'sun') return false;
+    const jd = jdOf(dt);
+    const d1 = mod(planetLon(planet, jd + 0.5) - planetLon(planet, jd - 0.5) + 540.0, 360.0) - 180.0;
+    return d1 < 0;
+  }
+
+  function mercuryRetro(dt) {
+    const iso = isoDate(dt);
+    return MERCURY_RETRO.some(([a, b]) => iso >= a && iso <= b);
+  }
+
+  function houseOf(userSign, planetSignIdx) {
+    const us = typeof userSign === 'string' ? SIGN_ORDER.indexOf(userSign) : userSign;
+    return mod(planetSignIdx - us, 12) + 1;
+  }
+
+  function planetAspectsToday(dt, orb = 1.5) {
+    const jd = jdOf(dt, 12.0);
+    const lon = Object.fromEntries(PLANETS.map(p => [p, planetLon(p, jd)]));
+    const out = [];
+    for (let i = 0; i < PLANETS.length; i++) {
+      for (let j = i + 1; j < PLANETS.length; j++) {
+        const a = PLANETS[i], b = PLANETS[j];
+        if (a === 'sun' && (b === 'mercury' || b === 'venus')) continue;
+        let diff = mod(Math.abs(lon[a] - lon[b]), 360.0);
+        diff = Math.min(diff, 360.0 - diff);
+        for (const [name, ang] of ASPECT_ANGLES) {
+          const o = Math.abs(diff - ang);
+          if (o <= orb) out.push([a, b, name, Math.round(o * 10) / 10]);
+        }
+      }
+    }
+    out.sort((x, y) => x[3] - y[3]);
+    return out;
+  }
+
+  // ---- Numerology ----
+  function reduceNum(n, master = true) {
+    let x = Math.abs(Math.trunc(n));
+    while (x > 9 && !(master && (x === 11 || x === 22 || x === 33))) {
+      let s = 0;
+      for (const ch of String(x)) s += Number(ch);
+      x = s;
+    }
+    return x;
+  }
+
+  function lifePath(dt) {
+    return reduceNum(reduceNum(dt.d) + reduceNum(dt.m) + reduceNum(dt.y), true);
+  }
+
+  function personalDay(birth, today) {
+    const py = reduceNum(reduceNum(birth.d, false) + reduceNum(birth.m, false) + reduceNum(today.y, false), false);
+    const pm = reduceNum(py + today.m, false);
+    return reduceNum(pm + today.d, false);
+  }
+
+  function dayNumber(today) {
+    let ys = 0;
+    for (const ch of String(today.y)) ys += Number(ch);
+    return reduceNum(today.d + today.m + ys, false);
+  }
+
+  // ---- Natal helpers ----
+  function normCity(s) {
+    return String(s || '').trim().toLowerCase().replace(/ё/g, 'е').replace(/^(г\.?|город)\s+/, '');
+  }
+
+  function titleCity(k) {
+    return k.split('-').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('-');
+  }
+
+  function searchCities(q) {
+    const nq = normCity(q);
+    const all = Object.keys(CITIES).sort();
+    let matches;
+    if (nq) {
+      matches = all.filter(c => c.startsWith(nq));
+      if (matches.length < 8) {
+        for (const c of all) {
+          if (c.includes(nq) && !matches.includes(c)) matches.push(c);
+        }
+      }
+    } else {
+      matches = ['москва', 'санкт-петербург', 'новосибирск', 'екатеринбург', 'казань', 'нижний новгород', 'самара', 'краснодар'].filter(c => c in CITIES);
+    }
+    return matches.slice(0, 12).map(titleCity);
+  }
+
+  function findCity(text) {
+    let t = normCity(text);
+    let manual = null;
+    const m = t.match(/\s*(?:utc|gmt)?\s*([+-]\s?\d{1,2})$/);
+    if (m) {
+      manual = parseInt(m[1].replace(/\s+/g, ''), 10);
+      t = t.slice(0, m.index).replace(/[ ,]+$/, '');
+    }
+    if (t in ALIASES) t = ALIASES[t];
+    let key = null;
+    if (t in CITIES) {
+      key = t;
+    } else if (t.length >= 3) {
+      const cands = Object.keys(CITIES).filter(k => k.startsWith(t));
+      if (cands.length === 1) key = cands[0];
+    }
+    if (!key) return null;
+    const [lat, lon, tz, ru] = CITIES[key];
+    return { label: titleCity(key), lat, lon, tz: manual !== null ? manual : tz, ru };
+  }
+
+  function lastSunday(y, m) {
+    const lastDay = (m === 3 || m === 5 || m === 7 || m === 8 || m === 10 || m === 12) ? 31 : 30;
+    let d = { y, m, d: lastDay };
+    while (new Date(Date.UTC(d.y, d.m - 1, d.d)).getUTCDay() !== 0) {
+      d = addDays(d, -1);
+    }
+    return isoDate(d);
+  }
+
+  function tzAdjust(dt, tz, ru) {
+    if (!ru) return tz;
+    const iso = isoDate(dt);
+    if (dt.y >= 1981 && dt.y <= 2010) {
+      const endM = dt.y <= 1995 ? 9 : 10;
+      if (iso >= lastSunday(dt.y, 3) && iso < lastSunday(dt.y, endM)) return tz + 1;
+    } else if (iso >= '2011-03-27' && iso < '2014-10-26') {
+      return tz + 1;
+    }
+    return tz;
+  }
+
+  function angles(jd, lat, lon) {
+    const T = (jd - 2451545.0) / 36525.0;
+    const eps = ((23.439291 - 0.0130042 * T) * Math.PI) / 180;
+    const gmst = mod(280.46061837 + 360.98564736629 * (jd - 2451545.0), 360.0);
+    const ramc = (mod(gmst + lon, 360.0) * Math.PI) / 180;
+    const mc = mod((Math.atan2(Math.sin(ramc), Math.cos(ramc) * Math.cos(eps)) * 180) / Math.PI, 360.0);
+    const phi = (lat * Math.PI) / 180;
+    const asc = mod((Math.atan2(Math.cos(ramc), -(Math.sin(ramc) * Math.cos(eps) + Math.tan(phi) * Math.sin(eps))) * 180) / Math.PI, 360.0);
+    return [asc, mc];
+  }
+
+  function degStr(lon) {
+    const d = mod(lon, 30.0);
+    const deg = Math.floor(d);
+    const min = Math.floor((d - deg) * 60);
+    return deg + '°' + String(min).padStart(2, '0') + '′';
+  }
+
+  // ---- High-level Payload Builders (exact match to server.py JSON) ----
+  function signObj(key) {
+    return cGet('signs', key) || {};
+  }
+
+  function dl(bank, name, key, o) {
+    const idx = SIGN_ORDER.indexOf(key);
+    return cyc(cLst(bank, name), bank + '|' + name, o, idx >= 0 ? idx : 0);
+  }
+
+  function transitFor(key, dt) {
+    const o = toOrdinal(dt);
+    const order = ['sun', 'mercury', 'venus', 'mars', 'sun', 'jupiter', 'venus', 'saturn', 'mercury', 'mars'];
+    const p = order[(o + SIGN_ORDER.indexOf(key) * 3) % order.length];
+    const si = planetSign(p, dt);
+    const retro = p === 'mercury' ? mercuryRetro(dt) : planetRetro(p, dt);
+    const h = houseOf(key, si);
+    const area = cStr('transits', 'houses', String(h));
+    const tail = cyc(cLst('transits', 'house_tail', p), 'ht|' + p + '|' + key, o);
+    const prep = signObj(SIGN_ORDER[si]).prep || '';
+    const pn = cStr('transits', 'names', p) || BODY_RU[p];
+    const rw = cStr('transits', 'retro_word', p);
+    const title = pn + ' в ' + prep + (retro && rw ? ', ' + rw : '');
+    let text = BODY_GLYPH[p] + ' ' + title + ': в вашем ' + h + '-м доме, а это ' + area + '. ' + tail;
+    if (retro && ['venus', 'mars', 'jupiter', 'saturn'].includes(p)) {
+      text += ' ' + cStr('transits', 'retro_tail', p);
+    }
+    return text.trim();
+  }
+
+  function buildToday(signKey, dateStr, birthStr) {
+    if (!SIGN_ORDER.includes(signKey)) signKey = 'aries';
+    const day = parseAnyDate(dateStr) || todayMsk();
+    const birth = parseAnyDate(birthStr);
+    const s = signObj(signKey);
+    const o = toOrdinal(day);
+    const elKey = s.element || '';
+    const elRu = cStr('elements', 'names', elKey) || elKey;
+
+    const lk = luck(signKey, day);
+    const lTier = lk >= 8 ? 'high' : lk >= 5 ? 'mid' : 'low';
+    const ph = moonPhase(day);
+    const mKey = SIGN_ORDER[moonSign(day)];
+    const ms = signObj(mKey);
+    const asp = aspectBetween(signKey, mKey);
+    const mercRetro = mercuryRetro(day);
+
+    const dn = birth ? personalDay(birth, day) : dayNumber(day);
+
+    const skyParts = PLANETS.map(p => {
+      const si = planetSign(p, day);
+      const retro = p === 'mercury' ? mercRetro : planetRetro(p, day);
+      return BODY_GLYPH[p] + ' ' + (signObj(SIGN_ORDER[si]).ru || '') + (retro ? '℞' : '');
+    });
+
+    const skyNews = [];
+    const prev = addDays(day, -1);
+    for (const p of PLANETS) {
+      const sNow = planetSign(p, day), sPrev = planetSign(p, prev);
+      const pn = cStr('transits', 'names', p) || BODY_RU[p];
+      if (sNow !== sPrev) {
+        if (p === 'sun') {
+          skyNews.push('☀️ ' + cStr('transits', 'sun_season', SIGN_ORDER[sNow]));
+        } else {
+          const sk = SIGN_ORDER[sNow];
+          skyNews.push(BODY_GLYPH[p] + ' ' + pn + ' в ' + (signObj(sk).prep || '') + ': ' + cStr('transits', 'theme', p) + ' теперь ' + cStr('transits', 'manner', sk) + '.');
+        }
+      }
+      if (p !== 'sun' && p !== 'mercury') {
+        const rNow = planetRetro(p, day), rPrev = planetRetro(p, prev);
+        if (rNow && !rPrev) {
+          const rt = cStr('transits', 'retro_tail', p).split(': ').pop();
+          skyNews.push(BODY_GLYPH[p] + ' ' + pn + ' разворачивается и идёт назад. ' + rt);
+        } else if (rPrev && !rNow) {
+          skyNews.push(BODY_GLYPH[p] + ' ' + pn + ' снова идёт вперёд: пауза закончилась, можно ускоряться.');
+        }
+      }
+    }
+    for (const [a, b, aname] of planetAspectsToday(day, 1.5).slice(0, 2)) {
+      const ta = cStr('transits', 'theme_short', a) || a;
+      const tb = cStr('transits', 'theme_short', b) || b;
+      const tpl = cStr('transits', 'aspect_pairs', aname).replace('{a}', '«' + ta + '»').replace('{b}', '«' + tb + '»');
+      const pna = cStr('transits', 'names', a) || BODY_RU[a];
+      const pnb = cStr('transits', 'names', b) || BODY_RU[b];
+      skyNews.push('🔭 ' + BODY_GLYPH[a] + BODY_GLYPH[b] + ' ' + pna + ' — ' + pnb + '. ' + tpl);
+    }
+
+    const ranking = SIGN_ORDER.map(k => {
+      const sk = signObj(k);
+      return { key: k, ru: sk.ru || k, glyph: sk.glyph || '', luck: luck(k, day) };
+    }).sort((a, b) => (b.luck - a.luck) || (SIGN_ORDER.indexOf(a.key) - SIGN_ORDER.indexOf(b.key)));
+    const best = ranking.length ? ranking[0].luck : 10;
+    ranking.forEach((it, idx) => { it.rank = idx + 1; it.is_best = it.luck === best && idx < 2; });
+
+    return {
+      date: isoDate(day),
+      date_ru: dateRu(day),
+      weekday_ru: weekdayRu(day),
+      sign: {
+        key: signKey, ru: s.ru || signKey, prep: s.prep || '', glyph: s.glyph || '',
+        element: elKey, element_ru: elRu, ruler: s.ruler || '', modality: s.modality || '',
+        cls: s.cls || '', sub: s.sub || '',
+      },
+      headline: cyc(s.lines || [], 'sig|' + signKey, o),
+      luck: lk,
+      luck_note: cyc(cLst('daily', 'luck_notes', lTier), 'ln|' + signKey, o),
+      moon: {
+        phase_key: ph,
+        phase_name: cStr('moon', ph, 'name') || ph,
+        lunar_day: lunarDay(day),
+        sign_key: mKey,
+        sign_ru: ms.ru || mKey,
+        sign_prep: ms.prep || '',
+        sign_glyph: ms.glyph || '',
+        aspect_key: asp,
+        aspect_name: cStr('astro', 'aspect_names', asp) || asp,
+        aspect_line: cyc(cLst('astro', 'aspects', asp), 'asp|' + asp, o, SIGN_ORDER.indexOf(signKey)),
+        quip: cyc(cLst('moon', ph, 'quips'), 'mq|' + ph, o),
+      },
+      mercury_retro: mercRetro,
+      mercury_note: mercRetro ? cyc(cLst('astro', 'mercury'), 'merc', o) : '',
+      day_number: dn,
+      day_number_personal: Boolean(birth),
+      day_number_text: cStr('numbers', 'day', String(dn)),
+      blocks: {
+        quest: dl('daily', 'quest', signKey, o),
+        buff: dl('daily', 'buff', signKey, o),
+        love: dl('daily', 'love', signKey, o),
+        money: dl('daily', 'money', signKey, o),
+        taboo: dl('daily', 'taboo', signKey, o),
+      },
+      transit: transitFor(signKey, day),
+      sky_line: '🪐 Небо: ' + skyParts.join(' · '),
+      sky_news: skyNews.slice(0, 3),
+      ranking,
+    };
+  }
+
+  function cardObj(c, rev) {
+    const n = Number(c.n || 0);
+    return {
+      n,
+      roman: ROMAN[n] || String(n),
+      name: c.name || '',
+      reversed: Boolean(rev),
+      position_ru: rev ? 'перевёрнутая' : 'прямая',
+      meaning: rev ? c.rev : c.up,
+      about: c.about || '',
+      yn: c.yn || 'maybe',
+    };
+  }
+
+  function buildTarot(mode, seedStr, question) {
+    const cards = cLst('tarot', 'cards');
+    if (!cards.length) throw new Error('Колода временно недоступна');
+    const day = todayMsk();
+    const o = toOrdinal(day);
+    const seed = String(seedStr || 'guest');
+    mode = (mode || 'one').toLowerCase();
+
+    if (mode === 'one') {
+      const idx = cyc(cards.map((_, i) => i), 'tarot|' + seed, o, 0);
+      const rev = makeRng('rev', isoDate(day), seed, 0)() < 0.35;
+      return {
+        mode: 'one',
+        date: isoDate(day),
+        date_ru: dateRu(day),
+        card: cardObj(cards[idx], rev),
+        tip: cyc(cLst('daily', 'tip'), 'ctip|' + seed, o),
+      };
+    }
+
+    if (mode === 'three') {
+      const r = makeRng('three', isoDate(day), seed);
+      const pool = cards.map((_, i) => i);
+      const picks = [];
+      for (let k = 0; k < 3 && pool.length; k++) {
+        const j = Math.floor(r() * pool.length);
+        picks.push(pool.splice(j, 1)[0]);
+      }
+      const labels = [['Прошлое', 'past'], ['Настоящее', 'present'], ['Будущее', 'future']];
+      return {
+        mode: 'three',
+        date: isoDate(day),
+        date_ru: dateRu(day),
+        cards: labels.map(([label, pk], idx) => {
+          const rev = r() < 0.35;
+          const item = cardObj(cards[picks[idx]], rev);
+          item.position = pk;
+          item.label = label;
+          item.frame = cyc(cLst('tarot', 'positions', pk), 'pos|' + pk + '|' + seed, o);
+          return item;
+        }),
+      };
+    }
+
+    const qNorm = String(question || '').trim().toLowerCase();
+    const ynSeed = qNorm ? seed + '|' + qNorm : seed;
+    const idx = cyc(cards.map((_, i) => i), 'tarot|' + ynSeed, o, 101);
+    const rev = makeRng('rev', isoDate(day), ynSeed, 101)() < 0.35;
+    const c = cards[idx];
+    let yn = c.yn || 'maybe';
+    if (rev) yn = { yes: 'no', no: 'yes' }[yn] || 'maybe';
+    const vMap = { yes: 'ДА', no: 'НЕТ', maybe: 'ПОКА НЕ ОПРЕДЕЛЕНО' };
+    return {
+      mode: 'yn',
+      date: isoDate(day),
+      date_ru: dateRu(day),
+      question: String(question || '').trim(),
+      card: cardObj(c, rev),
+      verdict_key: yn,
+      verdict: vMap[yn] || 'ПОКА НЕ ОПРЕДЕЛЕНО',
+      verdict_line: cyc(cLst('tarot', 'yn_verdict', yn), 'yn|' + ynSeed, o),
+    };
+  }
+
+  function buildNatal(input) {
+    const birth = parseAnyDate(input.birth);
+    if (!birth) throw new Error('Укажите корректную дату рождения (например, 1995-07-25).');
+
+    let timeS = String(input.time || '').trim();
+    let known = false, hh = 12, mm = 0;
+    if (timeS && !['не знаю', 'unknown', '-', 'нет'].includes(timeS.toLowerCase())) {
+      const tm = timeS.match(/^(\d{1,2})[:.](\d{2})$/);
+      if (!tm || +tm[1] > 23 || +tm[2] > 59) {
+        throw new Error('Некорректное время рождения. Используйте формат ЧЧ:ММ (например, 14:30).');
+      }
+      hh = +tm[1]; mm = +tm[2];
+      timeS = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+      known = true;
+    } else {
+      timeS = '';
+    }
+
+    const cityRaw = String(input.city || '').trim() || 'Москва';
+    const found = findCity(cityRaw);
+    if (!found) {
+      throw new Error('Город «' + cityRaw + '» не найден в справочнике. Выберите ближайший крупный город (например, Москва, Санкт-Петербург, Казань).');
+    }
+
+    const tzEff = tzAdjust(birth, found.tz, found.ru);
+    const localMs = Date.UTC(birth.y, birth.m - 1, birth.d, hh, mm);
+    const utMs = localMs - tzEff * 3600 * 1000;
+    const jd = jdFromUtcMs(utMs);
+
+    const bodyLons = {};
+    const retro = {};
+    for (const b of BODIES) {
+      bodyLons[b] = planetLon(b, jd);
+      if (b !== 'sun' && b !== 'moon') {
+        const d1 = mod(planetLon(b, jd + 0.5) - planetLon(b, jd - 0.5) + 540.0, 360.0) - 180.0;
+        retro[b] = d1 < 0;
+      } else {
+        retro[b] = false;
+      }
+    }
+
+    let asc = null, mc = null, houses = {};
+    if (known) {
+      [asc, mc] = angles(jd, found.lat, found.lon);
+      const aSign = mod(Math.floor(asc / 30), 12);
+      for (const b of BODIES) {
+        houses[b] = mod(mod(Math.floor(bodyLons[b] / 30), 12) - aSign, 12) + 1;
+      }
+    }
+
+    const bodies = BODIES.map(b => {
+      const si = mod(Math.floor(bodyLons[b] / 30), 12);
+      const skey = SIGN_ORDER[si];
+      const s = signObj(skey);
+      const house = known ? houses[b] : null;
+      let text = '';
+      if (['sun', 'moon', 'mercury', 'venus', 'mars'].includes(b)) {
+        text = cStr('natal', b, skey);
+      } else {
+        const manner = cStr('transits', 'manner', skey);
+        const theme = cStr('transits', 'theme', b);
+        const extra = (known && house) ? ' Сфера: ' + cStr('transits', 'houses', String(house)) + '.' : '';
+        text = (theme.charAt(0).toUpperCase() + theme.slice(1) + ' ' + manner + '.' + extra).trim();
+      }
+      const houseText = (known && house && (b === 'sun' || b === 'moon')) ? cStr('natal', 'house_' + b, String(house)) : '';
+      return {
+        id: b, ru: BODY_RU[b], glyph: BODY_GLYPH[b],
+        lon: Math.round(bodyLons[b] * 100) / 100,
+        sign_idx: si, sign_key: skey, sign_ru: s.ru || skey, sign_prep: s.prep || '', sign_glyph: s.glyph || '',
+        deg_str: degStr(bodyLons[b]), retro: retro[b], house, text, house_text: houseText,
+      };
+    });
+
+    let ascObj = null, mcObj = null;
+    if (known) {
+      const asi = mod(Math.floor(asc / 30), 12);
+      const akey = SIGN_ORDER[asi];
+      const asgn = signObj(akey);
+      ascObj = {
+        lon: Math.round(asc * 100) / 100, sign_idx: asi, sign_key: akey,
+        sign_ru: asgn.ru || akey, sign_prep: asgn.prep || '', sign_glyph: asgn.glyph || '',
+        deg_str: degStr(asc), text: cStr('natal', 'asc', akey),
+      };
+      const msi = mod(Math.floor(mc / 30), 12);
+      const mkey = SIGN_ORDER[msi];
+      const msgn = signObj(mkey);
+      mcObj = {
+        lon: Math.round(mc * 100) / 100, sign_idx: msi, sign_key: mkey,
+        sign_ru: msgn.ru || mkey, sign_glyph: msgn.glyph || '', deg_str: degStr(mc),
+      };
+    }
+
+    const aspects = [];
+    for (let i = 0; i < BODIES.length; i++) {
+      for (let j = i + 1; j < BODIES.length; j++) {
+        const a = BODIES[i], b = BODIES[j];
+        let diff = mod(Math.abs(bodyLons[a] - bodyLons[b]), 360.0);
+        diff = Math.min(diff, 360.0 - diff);
+        for (const [name, ang] of ASPECT_ANGLES) {
+          const o = Math.abs(diff - ang);
+          if (o <= ORBS[name]) {
+            const ta = cStr('natal', 'pair_theme', a);
+            const tb = cStr('natal', 'pair_theme', b);
+            const tpl = cStr('natal', 'aspect_natal', name);
+            aspects.push({
+              a, a_ru: BODY_RU[a], a_glyph: BODY_GLYPH[a],
+              b, b_ru: BODY_RU[b], b_glyph: BODY_GLYPH[b],
+              type: name, type_ru: cStr('astro', 'aspect_names', name) || name,
+              orb: Math.round(o * 10) / 10,
+              text: ('«' + ta + '» и «' + tb + '» ' + tpl).trim(),
+            });
+          }
+        }
+      }
+    }
+    aspects.sort((x, y) => x.orb - y.orb);
+
+    const elCounts = { fire: 0, earth: 0, air: 0, water: 0 };
+    const elOrder = ['fire', 'earth', 'air', 'water'];
+    for (const b of bodies) elCounts[elOrder[b.sign_idx % 4]] += 1;
+    if (known) elCounts[elOrder[ascObj.sign_idx % 4]] += 1;
+    const elNames = Object.fromEntries(elOrder.map(k => [k, cStr('elements', 'names', k) || k]));
+    const top = elOrder.reduce((a, b) => (elCounts[b] > elCounts[a] ? b : a), 'fire');
+    const low = elOrder.reduce((a, b) => (elCounts[b] < elCounts[a] ? b : a), 'fire');
+
+    return {
+      input: {
+        birth: isoDate(birth), birth_ru: dateRu(birth) + ' ' + birth.y,
+        time: timeS, known_time: known, city: found.label,
+        lat: found.lat, lon: found.lon, tz_eff: tzEff,
+      },
+      intro: cStr('natal', known ? 'intro_known' : 'intro_unknown'),
+      warn_tz: known ? cStr('natal', 'warn_tz') : '',
+      disclaimer: cStr('natal', 'disclaimer'),
+      asc: ascObj,
+      mc: mcObj,
+      bodies,
+      aspects: aspects.slice(0, 8),
+      elements: {
+        counts: elCounts,
+        names: elNames,
+        dominant: { key: top, ru: elNames[top], text: cStr('natal', 'element_dom', top) },
+        lacking: elCounts[low] <= 1 ? { key: low, ru: elNames[low], text: cStr('natal', 'element_lack', low) } : null,
+      },
+    };
+  }
+
+  function buildCompat(input) {
+    const b1 = parseAnyDate(input.birth1);
+    const b2 = parseAnyDate(input.birth2);
+    if (b1 && b2) {
+      const sunI = x => SIGN_ORDER.indexOf(signByDate(x.d, x.m));
+      const moonI = x => moonSign(x);
+      const venI = x => planetSign('venus', x);
+      const marI = x => planetSign('mars', x);
+      const wSun = { trine: 25, sextile: 22, conjunction: 20, opposition: 15, none: 12, square: 10 };
+      const wVm  = { trine: 20, conjunction: 18, sextile: 17, opposition: 12, square: 9, none: 7 };
+
+      const s1 = sunI(b1), s2 = sunI(b2), m1 = moonI(b1), m2 = moonI(b2);
+      const v1 = venI(b1), ma2 = marI(b2), ma1 = marI(b1), v2 = venI(b2);
+      const aSS = aspectBetween(s1, s2), aMM = aspectBetween(m1, m2);
+      const aVM1 = aspectBetween(v1, ma2), aVM2 = aspectBetween(v2, ma1);
+      const lp1 = lifePath(b1), lp2 = lifePath(b2);
+      const grp = n => ({ 1: 0, 4: 0, 7: 0, 2: 1, 5: 1, 8: 1, 3: 2, 6: 2, 9: 2 }[n < 10 ? n : reduceNum(n, false)] ?? 3);
+      const sameLp = grp(lp1) === grp(lp2);
+      const score = wSun[aSS] + wSun[aMM] + wVm[aVM1] + wVm[aVM2] + (sameLp ? 10 : 6);
+
+      let verdict = '';
+      for (const [lo, hi, txt] of cLst('compat', 'verdicts')) {
+        if (score >= lo && score < hi) verdict = txt;
+      }
+      const sInfo = idx => {
+        const k = SIGN_ORDER[idx];
+        const o = signObj(k);
+        return { key: k, ru: o.ru || k, glyph: o.glyph || '' };
+      };
+      const an = a => cStr('astro', 'aspect_names', a) || a;
+
+      return {
+        mode: 'dates',
+        score,
+        verdict,
+        person1: { birth: isoDate(b1), birth_ru: dateRu(b1) + ' ' + b1.y, sun: sInfo(s1), moon: sInfo(m1), venus: sInfo(v1), mars: sInfo(ma1), life_path: lp1 },
+        person2: { birth: isoDate(b2), birth_ru: dateRu(b2) + ' ' + b2.y, sun: sInfo(s2), moon: sInfo(m2), venus: sInfo(v2), mars: sInfo(ma2), life_path: lp2 },
+        factors: [
+          { id: 'sun', icon: '☉', title: 'Солнце · Характер и цели', pair: sInfo(s1).ru + ' и ' + sInfo(s2).ru, aspect: an(aSS), score: wSun[aSS], max_score: 25, text: cStr('compat', 'sun_sun', aSS) },
+          { id: 'moon', icon: '☽', title: 'Луна · Эмоции и быт', pair: sInfo(m1).ru + ' и ' + sInfo(m2).ru, aspect: an(aMM), score: wSun[aMM], max_score: 25, text: cStr('compat', 'moon_moon', aMM) },
+          { id: 'vm1', icon: '♀♂', title: 'Ваша Венера и их Марс', pair: sInfo(v1).ru + ' и ' + sInfo(ma2).ru, aspect: an(aVM1), score: wVm[aVM1], max_score: 20, text: cStr('compat', 'venus_mars', aVM1) },
+          { id: 'vm2', icon: '♂♀', title: 'Ваш Марс и их Венера', pair: sInfo(ma1).ru + ' и ' + sInfo(v2).ru, aspect: an(aVM2), score: wVm[aVM2], max_score: 20, text: cStr('compat', 'venus_mars', aVM2) },
+          { id: 'numbers', icon: '🔢', title: 'Числа жизненного пути', pair: lp1 + ' и ' + lp2, aspect: sameLp ? 'родственные' : 'дополняющие', score: sameLp ? 10 : 6, max_score: 10, text: cStr('compat', 'numbers', sameLp ? 'same' : 'diff') },
+        ],
+        disclaimer: 'Луна определена по полудню, на границе знаков возможна погрешность. ' + cStr('compat', 'disclaimer'),
+      };
+    }
+
+    const sign1 = String(input.sign1 || '').trim().toLowerCase();
+    const sign2 = String(input.sign2 || '').trim().toLowerCase();
+    if (SIGN_ORDER.includes(sign1) && SIGN_ORDER.includes(sign2)) {
+      const sa = signObj(sign1), sb = signObj(sign2);
+      const ek = [sa.element, sb.element].sort().join('-');
+      const mk = [sa.modality, sb.modality].sort().join('-');
+      const pair = [sign1, sign2].sort().join('-');
+      const pct = randInt(makeRng('cmp', pair), 31, 97);
+      const tier = pct >= 75 ? 'high' : pct >= 50 ? 'mid' : 'low';
+      return {
+        mode: 'signs',
+        score: pct,
+        verdict: cyc(cLst('elements', 'verdicts', tier), 'cv|' + pair, 0),
+        sign1: { key: sign1, ru: sa.ru || sign1, glyph: sa.glyph || '' },
+        sign2: { key: sign2, ru: sb.ru || sign2, glyph: sb.glyph || '' },
+        factors: [
+          { id: 'chemistry', icon: '🧪', title: 'Химия стихий', text: cStr('elements', 'pairs', ek) },
+          { id: 'dynamics', icon: '⚙️', title: 'Динамика модальностей', text: cStr('elements', 'modality_pairs', mk) },
+          { id: 'bug', icon: '🐞', title: 'Главный баг пары', text: cyc(cLst('elements', 'bugs'), 'cb|' + pair, 0) },
+          { id: 'advice', icon: '🛠', title: 'Патч и совет', text: cyc(cLst('elements', 'advice'), 'ca|' + pair, 0) },
+        ],
+        disclaimer: 'Результат постоянный: звёздная химия знаков не меняется от повторного нажатия.',
+      };
+    }
+
+    throw new Error('Передайте две даты рождения или два знака зодиака.');
+  }
+
+  const api = { init, buildToday, buildTarot, buildNatal, buildCompat, searchCities };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else global.ZnakEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);

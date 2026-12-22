@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070914">
+  <title>Звёздный альманах · The World</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <canvas id="starfield" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-orb">✦</span>
+        <div>
+          <div class="brand-title">Звёздный альманах</div>
+          <div class="brand-sub" id="topbar-date">Загрузка неба…</div>
+        </div>
+      </div>
+      <div class="topbar-badge" id="topbar-moon" title="Фаза Луны">🌙</div>
+    </header>
+
+    <main class="views">
+      <!-- ==================== TAB 1: СЕГОДНЯ ==================== -->
+      <section class="view active" id="view-today" data-tab="today">
+        <div class="sign-strip" id="today-signs" role="tablist" aria-label="Выбор знака зодиака"></div>
+
+        <div id="today-content">
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card short"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: ТАРО ==================== -->
+      <section class="view" id="view-tarot" data-tab="tarot">
+        <div class="segmented" id="tarot-modes">
+          <button type="button" class="seg-btn active" data-mode="one">Карта дня</button>
+          <button type="button" class="seg-btn" data-mode="three">3 карты</button>
+          <button type="button" class="seg-btn" data-mode="yn">Да / Нет</button>
+        </div>
+
+        <div id="tarot-yn-form" class="glass-card compact hidden">
+          <label class="field-label" for="yn-question">Загадайте вопрос (необязательно)</label>
+          <div class="inline-row">
+            <input type="text" id="yn-question" class="input" placeholder="Например: стоит ли браться за проект?" maxlength="140">
+            <button type="button" class="btn-gold" id="yn-ask-btn">Спросить</button>
+          </div>
+        </div>
+
+        <div id="tarot-stage"></div>
+      </section>
+
+      <!-- ==================== TAB 3: НАТАЛ ==================== -->
+      <section class="view" id="view-natal" data-tab="natal">
+        <form class="glass-card form-card" id="natal-form">
+          <div class="card-head">
+            <h2>🪐 Натальная карта</h2>
+            <span class="pill">Точный расчёт</span>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label class="field-label" for="natal-birth">Дата рождения</label>
+              <input type="date" id="natal-birth" class="input" required value="1995-07-25">
+            </div>
+            <div class="field">
+              <label class="field-label" for="natal-time">Время (если известно)</label>
+              <input type="time" id="natal-time" class="input" value="12:00">
+            </div>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="natal-unknown-time">
+            <span>Точное время неизвестно (расчёт без асцендента и домов)</span>
+          </label>
+          <div class="field">
+            <label class="field-label" for="natal-city">Город рождения</label>
+            <input type="text" id="natal-city" class="input" list="cities-list" placeholder="Москва" value="Москва" autocomplete="off">
+            <datalist id="cities-list"></datalist>
+            <div class="chip-row" id="city-chips">
+              <button type="button" class="chip" data-city="Москва">Москва</button>
+              <button type="button" class="chip" data-city="Санкт-Петербург">СПб</button>
+              <button type="button" class="chip" data-city="Екатеринбург">Екатеринбург</button>
+              <button type="button" class="chip" data-city="Казань">Казань</button>
+              <button type="button" class="chip" data-city="Новосибирск">Новосибирск</button>
+            </div>
+          </div>
+          <button type="submit" class="btn-gold full" id="natal-submit">Построить натальную карту</button>
+          <div class="form-error hidden" id="natal-error"></div>
+        </form>
+
+        <div id="natal-result"></div>
+      </section>
+
+      <!-- ==================== TAB 4: СОЮЗ ==================== -->
+      <section class="view" id="view-compat" data-tab="compat">
+        <div class="segmented" id="compat-modes">
+          <button type="button" class="seg-btn active" data-cmode="dates">По датам рождения</button>
+          <button type="button" class="seg-btn" data-cmode="signs">По знакам</button>
+        </div>
+
+        <form class="glass-card form-card" id="compat-form">
+          <div id="compat-dates-fields" class="form-grid">
+            <div class="field">
+              <label class="field-label" for="compat-birth1">Ваша дата</label>
+              <input type="date" id="compat-birth1" class="input" value="1995-07-25">
+            </div>
+            <div class="field">
+              <label class="field-label" for="compat-birth2">Дата партнёра</label>
+              <input type="date" id="compat-birth2" class="input" value="1996-11-12">
+            </div>
+          </div>
+
+          <div id="compat-signs-fields" class="form-grid hidden">
+            <div class="field">
+              <label class="field-label" for="compat-sign1">Ваш знак</label>
+              <select id="compat-sign1" class="input"></select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="compat-sign2">Знак партнёра</label>
+              <select id="compat-sign2" class="input"></select>
+            </div>
+          </div>
+
+          <button type="submit" class="btn-gold full" id="compat-submit">Рассчитать совместимость</button>
+          <div class="form-error hidden" id="compat-error"></div>
+        </form>
+
+        <div id="compat-result"></div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Навигация">
+      <button type="button" class="tab-btn active" data-tab="today">
+        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+        <span>Сегодня</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="tarot">
+        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="3" width="14" height="18" rx="2.5"/>
+          <path d="M12 8l1.6 3.2L17 12l-3.4.8L12 16l-1.6-3.2L7 12l3.4-.8z"/>
+        </svg>
+        <span>Таро</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="natal">
+        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 3v5M12 16v5M3 12h5M16 12h5"/>
+        </svg>
+        <span>Натал</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="compat">
+        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s-7-4.35-9.33-8.67C.92 9.08 2.95 5 6.8 5c2.1 0 3.74 1.15 5.2 2.95C13.46 6.15 15.1 5 17.2 5c3.85 0 5.88 4.08 4.13 7.33C19 16.65 12 21 12 21z"/>
+        </svg>
+        <span>Союз</span>
+      </button>
+    </nav>
+  </div>
+
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

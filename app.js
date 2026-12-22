@@ -1,0 +1,821 @@
+(() => {
+  'use strict';
+
+  let engineReadyPromise = null;
+  function ensureEngine() {
+    if (!engineReadyPromise) {
+      engineReadyPromise = Promise.all([
+        fetch('./data/banks.json').then(r => { if (!r.ok) throw new Error('Не удалось загрузить banks.json'); return r.json(); }),
+        fetch('./data/cities.json').then(r => { if (!r.ok) throw new Error('Не удалось загрузить cities.json'); return r.json(); }),
+      ]).then(([banks, cities]) => {
+        window.ZnakEngine.init(banks, cities);
+        return window.ZnakEngine;
+      });
+    }
+    return engineReadyPromise;
+  }
+
+  function userSeed(extra = '') {
+    const uid = tg?.initDataUnsafe?.user?.id;
+    const base = uid ? String(uid) : 'guest';
+    return extra ? base + '|' + extra : base;
+  }
+  const SIGNS = [
+    ['aries', '♈', 'Овен'],
+    ['taurus', '♉', 'Телец'],
+    ['gemini', '♊', 'Близнецы'],
+    ['cancer', '♋', 'Рак'],
+    ['leo', '♌', 'Лев'],
+    ['virgo', '♍', 'Дева'],
+    ['libra', '♎', 'Весы'],
+    ['scorpio', '♏', 'Скорпион'],
+    ['sagittarius', '♐', 'Стрелец'],
+    ['capricorn', '♑', 'Козерог'],
+    ['aquarius', '♒', 'Водолей'],
+    ['pisces', '♓', 'Рыбы'],
+  ];
+
+  const TAROT_ICONS = [
+    '🃏','🪄','🌙','👑','🏛️','🔑','💞','🛞','🦁','🕯️','☸️',
+    '⚖️','🙃','🦋','🏺','⛓️','⚡','⭐','🌔','☀️','🎺','🌍'
+  ];
+
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    try {
+      tg.setHeaderColor('#070914');
+      tg.setBackgroundColor('#070914');
+    } catch (_) {}
+  }
+
+  function haptic(type = 'light') {
+    try {
+      if (type === 'selection') tg?.HapticFeedback?.selectionChanged();
+      else tg?.HapticFeedback?.impactOccurred(type);
+    } catch (_) {}
+  }
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  async function apiGet(path) {
+    const E = await ensureEngine();
+    const u = new URL(path, 'https://local.invalid');
+    if (u.pathname === '/api/today') {
+      return E.buildToday(u.searchParams.get('sign') || 'aries', u.searchParams.get('date') || '', u.searchParams.get('birth') || '');
+    }
+    if (u.pathname === '/api/tarot') {
+      return E.buildTarot(
+        u.searchParams.get('mode') || 'one',
+        userSeed(u.searchParams.get('seed') || ''),
+        u.searchParams.get('q') || ''
+      );
+    }
+    if (u.pathname === '/api/cities') {
+      return { cities: E.searchCities(u.searchParams.get('q') || '') };
+    }
+    throw new Error('Unknown route: ' + u.pathname);
+  }
+
+  async function apiPost(path, body) {
+    const E = await ensureEngine();
+    if (path === '/api/natal') return E.buildNatal(body || {});
+    if (path === '/api/compat') return E.buildCompat(body || {});
+    throw new Error('Unknown route: ' + path);
+  }
+
+  // ==================== STARFIELD ====================
+  function initStarfield() {
+    const canvas = document.getElementById('starfield');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let w = 0, h = 0, stars = [];
+
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      const count = Math.min(85, Math.floor((w * h) / 11000));
+      stars = Array.from({ length: count }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: Math.random() * 1.3 + 0.35,
+        a: Math.random() * 0.65 + 0.2,
+        s: (Math.random() * 0.014 + 0.004) * (Math.random() < 0.5 ? 1 : -1),
+      }));
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      for (const st of stars) {
+        if (!reduced) {
+          st.a += st.s;
+          if (st.a > 0.9 || st.a < 0.15) st.s *= -1;
+        }
+        ctx.fillStyle = `rgba(235, 232, 255, ${st.a.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (!reduced) requestAnimationFrame(draw);
+    }
+
+    resize();
+    draw();
+    window.addEventListener('resize', resize);
+  }
+
+  // ==================== NAVIGATION ====================
+  let activeTab = 'today';
+  const loadedTabs = { today: false, tarot: false, natal: false, compat: false };
+
+  function switchTab(tab) {
+    if (activeTab === tab) return;
+    activeTab = tab;
+    haptic('selection');
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.tab === tab));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (tg?.BackButton) {
+      if (tab !== 'today') tg.BackButton.show();
+      else tg.BackButton.hide();
+    }
+
+    if (tab === 'tarot' && !loadedTabs.tarot) {
+      loadedTabs.tarot = true;
+      loadTarot(currentTarotMode);
+    }
+    if (tab === 'natal' && !loadedTabs.natal) {
+      loadedTabs.natal = true;
+      loadCities('');
+    }
+  }
+
+  if (tg?.BackButton) {
+    tg.BackButton.onClick(() => switchTab('today'));
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  // ==================== TAB 1: СЕГОДНЯ ====================
+  let currentSign = localStorage.getItem('znak_sign') || 'aries';
+
+  function initSignStrip() {
+    const strip = document.getElementById('today-signs');
+    strip.innerHTML = SIGNS.map(([key, glyph, ru]) => `
+      <button type="button" class="sign-pill ${key === currentSign ? 'active' : ''}" data-sign="${key}">
+        <span class="g">${glyph}</span><span>${ru}</span>
+      </button>
+    `).join('');
+
+    strip.querySelectorAll('.sign-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectSign(btn.dataset.sign);
+      });
+    });
+  }
+
+  function selectSign(sign) {
+    currentSign = sign;
+    localStorage.setItem('znak_sign', sign);
+    haptic('selection');
+    document.querySelectorAll('.sign-pill').forEach(b => {
+      const on = b.dataset.sign === sign;
+      b.classList.toggle('active', on);
+      if (on) b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+    loadToday(sign);
+  }
+
+  function gaugeSvg(percent, text, label, lg = false) {
+    const r = 30;
+    const circ = 2 * Math.PI * r;
+    const offset = circ * (1 - Math.max(0, Math.min(100, percent)) / 100);
+    return `
+      <div class="gauge-wrap ${lg ? 'lg' : ''}">
+        <svg class="gauge-svg" viewBox="0 0 74 74">
+          <defs>
+            <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#9f85ff"/>
+              <stop offset="100%" stop-color="#f5c97a"/>
+            </linearGradient>
+          </defs>
+          <circle class="gauge-track" cx="37" cy="37" r="${r}"/>
+          <circle class="gauge-fill" cx="37" cy="37" r="${r}"
+            stroke-dasharray="${circ.toFixed(1)}"
+            stroke-dashoffset="${offset.toFixed(1)}"/>
+        </svg>
+        <div class="gauge-center">
+          <div class="gauge-num">${esc(text)}</div>
+          <div class="gauge-label">${esc(label)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function loadToday(sign) {
+    const box = document.getElementById('today-content');
+    box.innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card short"></div>';
+    try {
+      const birth = localStorage.getItem('znak_birth') || '';
+      const qs = new URLSearchParams({ sign });
+      if (birth) qs.set('birth', birth);
+      const d = await apiGet('/api/today?' + qs.toString());
+      loadedTabs.today = true;
+
+      document.getElementById('topbar-date').textContent = `${d.weekday_ru}, ${d.date_ru}`;
+      document.getElementById('topbar-moon').textContent = `🌙 ${d.moon.lunar_day} л.д.`;
+
+      const mercBlock = d.mercury_retro
+        ? `<div class="block-item taboo"><div class="block-head">☿ Ретроградный Меркурий</div><p class="block-text">${esc(d.mercury_note)}</p></div>`
+        : '';
+
+      const skyNewsHtml = (d.sky_news || []).map(line => `<div>${esc(line)}</div>`).join('');
+
+      const rankHtml = (d.ranking || []).slice(0, 12).map(item => `
+        <div class="rank-row ${item.key === d.sign.key ? 'active' : ''}" data-pick-sign="${item.key}">
+          <div class="rank-pos">${item.rank === 1 ? '👑' : item.rank}</div>
+          <div class="rank-name">${item.glyph} ${esc(item.ru)}</div>
+          <div class="rank-bar"><i style="width:${item.luck * 10}%"></i></div>
+          <div class="rank-val">${item.luck}/10</div>
+        </div>
+      `).join('');
+
+      box.innerHTML = `
+        <div class="glass-card hero-card">
+          <div class="hero-top">
+            <div class="hero-sign-title">
+              <div class="hero-glyph">${d.sign.glyph}</div>
+              <div>
+                <div class="hero-name">${esc(d.sign.ru)}</div>
+                <div class="hero-cls">${esc(d.sign.cls)}</div>
+              </div>
+            </div>
+            ${gaugeSvg(d.luck * 10, d.luck + '/10', 'удача')}
+          </div>
+          <div class="hero-meta">Стихия: ${esc(d.sign.element_ru)} · Управитель: ${esc(d.sign.ruler)} · ${esc(d.luck_note)}</div>
+          <p class="hero-headline">${esc(d.headline)}</p>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-k">🌙 Луна сегодня</div>
+            <div class="metric-v">${esc(d.moon.phase_name)}</div>
+            <div class="metric-sub">${d.moon.lunar_day}-й лунный день · в ${esc(d.moon.sign_prep)} (${esc(d.moon.aspect_name)})</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-k">🔢 Число дня ${d.day_number_personal ? '(личное)' : ''}</div>
+            <div class="metric-v">Число ${d.day_number}</div>
+            <div class="metric-sub">${esc(d.day_number_text || d.moon.quip)}</div>
+          </div>
+        </div>
+
+        <div class="glass-card compact">
+          <div class="block-head">🌙 Луна к вашему знаку</div>
+          <p class="block-text">${esc(d.moon.aspect_line)}</p>
+        </div>
+
+        ${mercBlock}
+
+        <div class="blocks-list">
+          <div class="block-item">
+            <div class="block-head">⚔️ Задача дня</div>
+            <p class="block-text">${esc(d.blocks.quest)}</p>
+          </div>
+          <div class="block-item">
+            <div class="block-head">✨ Фон дня</div>
+            <p class="block-text">${esc(d.blocks.buff)}</p>
+          </div>
+          <div class="block-item">
+            <div class="block-head">💬 Любовь и общение</div>
+            <p class="block-text">${esc(d.blocks.love)}</p>
+          </div>
+          <div class="block-item">
+            <div class="block-head">💰 Финансы</div>
+            <p class="block-text">${esc(d.blocks.money)}</p>
+          </div>
+          <div class="block-item taboo">
+            <div class="block-head">🚫 Запрет дня</div>
+            <p class="block-text">${esc(d.blocks.taboo)}</p>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="section-title"><span>🪐 Небо и транзит дня</span></div>
+          <p class="block-text">${esc(d.transit)}</p>
+          <div class="sky-list">
+            <div>${esc(d.sky_line)}</div>
+            ${skyNewsHtml}
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="section-title">
+            <span>🏆 Знак дня · Рейтинг удачи</span>
+            <span class="pill">Нажмите на знак</span>
+          </div>
+          <div class="rank-list">${rankHtml}</div>
+        </div>
+      `;
+
+      box.querySelectorAll('[data-pick-sign]').forEach(row => {
+        row.addEventListener('click', () => selectSign(row.dataset.pickSign));
+      });
+    } catch (err) {
+      box.innerHTML = `<div class="glass-card"><div class="form-error">Не удалось загрузить прогноз: ${esc(err.message)}</div></div>`;
+    }
+  }
+
+  // ==================== TAB 2: ТАРО ====================
+  let currentTarotMode = 'one';
+
+  document.querySelectorAll('#tarot-modes .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentTarotMode = btn.dataset.mode;
+      haptic('selection');
+      document.querySelectorAll('#tarot-modes .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('tarot-yn-form').classList.toggle('hidden', currentTarotMode !== 'yn');
+      loadTarot(currentTarotMode);
+    });
+  });
+
+  document.getElementById('yn-ask-btn').addEventListener('click', () => {
+    haptic('medium');
+    loadTarot('yn', document.getElementById('yn-question').value.trim(), String(Date.now()));
+  });
+
+  function renderTarotCard(card, idAttr = '') {
+    const icon = TAROT_ICONS[card.n] || '✦';
+    return `
+      <div class="tarot-card-scene" ${idAttr}>
+        <div class="tarot-card-inner">
+          <div class="tarot-face tarot-back">
+            <div class="tarot-back-sigil">✦</div>
+            <div class="tarot-back-cap">Коснитесь карты</div>
+          </div>
+          <div class="tarot-face tarot-front ${card.reversed ? 'reversed' : ''}">
+            <div class="tarot-roman">${esc(card.roman)}</div>
+            <div class="tarot-emblem">${icon}</div>
+            <div>
+              <div class="tarot-name">${esc(card.name)}</div>
+              <span class="tarot-pos-badge ${card.reversed ? 'rev' : ''}">${esc(card.position_ru)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function loadTarot(mode, question = '', extraSeed = '') {
+    const stage = document.getElementById('tarot-stage');
+    stage.innerHTML = '<div class="skeleton-card"></div>';
+    try {
+      const qs = new URLSearchParams({ mode });
+      if (question) qs.set('q', question);
+      if (extraSeed) qs.set('seed', extraSeed);
+      const d = await apiGet('/api/tarot?' + qs.toString());
+
+      if (mode === 'one') {
+        const c = d.card;
+        stage.innerHTML = `
+          <div class="tarot-single-wrap">
+            <p class="tarot-hint">Нажмите на карту, чтобы открыть аркан дня (${esc(d.date_ru)})</p>
+            ${renderTarotCard(c, 'id="tarot-main-card"')}
+            <div class="glass-card hidden" id="tarot-one-details" style="width:100%">
+              <div class="section-title"><span>${esc(c.roman)} · ${esc(c.name)} (${esc(c.position_ru)})</span></div>
+              <p class="block-text">${esc(c.meaning)}</p>
+              ${c.about ? `<p class="muted-note">${esc(c.about)}</p>` : ''}
+              ${d.tip ? `<div class="block-item" style="margin-top:12px"><div class="block-head">💡 Совет дня</div><p class="block-text">${esc(d.tip)}</p></div>` : ''}
+            </div>
+          </div>
+        `;
+        const cardEl = document.getElementById('tarot-main-card');
+        cardEl.addEventListener('click', () => {
+          haptic('medium');
+          cardEl.classList.toggle('flipped');
+          document.getElementById('tarot-one-details').classList.remove('hidden');
+        });
+      } else if (mode === 'three') {
+        const cards = d.cards || [];
+        stage.innerHTML = `
+          <p class="tarot-hint">Откройте карты по очереди или все сразу</p>
+          <div class="tarot-three-grid">
+            ${cards.map((c, idx) => `
+              <div class="tarot-three-col">
+                <div class="tarot-pos-label">${esc(c.label)}</div>
+                ${renderTarotCard(c, `data-three-idx="${idx}"`)}
+              </div>
+            `).join('')}
+          </div>
+          <div style="text-align:center;margin-bottom:12px">
+            <button type="button" class="btn-ghost" id="flip-all-btn">Перевернуть все 3 карты</button>
+          </div>
+          <div id="tarot-three-details"></div>
+        `;
+        const opened = new Set();
+        const detailsEl = document.getElementById('tarot-three-details');
+        function renderDetails() {
+          const list = cards.filter((_, i) => opened.has(i));
+          detailsEl.innerHTML = list.map(c => `
+            <div class="glass-card compact">
+              <div class="section-title"><span>${esc(c.label)} · ${esc(c.name)}</span><span class="pill">${esc(c.position_ru)}</span></div>
+              <p class="block-text">${esc(c.meaning)}</p>
+              ${c.frame ? `<p class="muted-note">${esc(c.frame)}</p>` : ''}
+            </div>
+          `).join('');
+        }
+        stage.querySelectorAll('[data-three-idx]').forEach(el => {
+          el.addEventListener('click', () => {
+            const idx = Number(el.dataset.threeIdx);
+            haptic('medium');
+            el.classList.add('flipped');
+            opened.add(idx);
+            renderDetails();
+          });
+        });
+        document.getElementById('flip-all-btn').addEventListener('click', () => {
+          haptic('medium');
+          stage.querySelectorAll('[data-three-idx]').forEach((el, idx) => {
+            setTimeout(() => {
+              el.classList.add('flipped');
+              opened.add(idx);
+              renderDetails();
+            }, idx * 140);
+          });
+        });
+      } else {
+        const c = d.card;
+        stage.innerHTML = `
+          <div class="tarot-single-wrap">
+            <p class="tarot-hint">Мысленно сформулируйте вопрос и нажмите на карту</p>
+            ${renderTarotCard(c, 'id="tarot-yn-card"')}
+            <div class="glass-card hidden" id="tarot-yn-details" style="width:100%;text-align:center">
+              <div class="verdict-pill ${esc(d.verdict_key)}">${esc(d.verdict)}</div>
+              <p class="block-text" style="margin-bottom:8px">${esc(d.verdict_line)}</p>
+              <p class="muted-note">Аркан: <b>${esc(c.name)}</b> (${esc(c.position_ru)}). ${esc(c.meaning)}</p>
+            </div>
+          </div>
+        `;
+        const cardEl = document.getElementById('tarot-yn-card');
+        cardEl.addEventListener('click', () => {
+          haptic('heavy');
+          cardEl.classList.add('flipped');
+          document.getElementById('tarot-yn-details').classList.remove('hidden');
+        });
+      }
+    } catch (err) {
+      stage.innerHTML = `<div class="glass-card"><div class="form-error">Ошибка Таро: ${esc(err.message)}</div></div>`;
+    }
+  }
+
+  // ==================== TAB 3: НАТАЛ ====================
+  const natalBirthInput = document.getElementById('natal-birth');
+  const natalTimeInput = document.getElementById('natal-time');
+  const natalUnknownChk = document.getElementById('natal-unknown-time');
+  const natalCityInput = document.getElementById('natal-city');
+
+  if (localStorage.getItem('znak_birth')) natalBirthInput.value = localStorage.getItem('znak_birth');
+  if (localStorage.getItem('znak_time')) natalTimeInput.value = localStorage.getItem('znak_time');
+  if (localStorage.getItem('znak_city')) natalCityInput.value = localStorage.getItem('znak_city');
+
+  natalUnknownChk.addEventListener('change', () => {
+    natalTimeInput.disabled = natalUnknownChk.checked;
+  });
+
+  document.querySelectorAll('#city-chips .chip').forEach(ch => {
+    ch.addEventListener('click', () => {
+      natalCityInput.value = ch.dataset.city;
+      haptic('selection');
+    });
+  });
+
+  let cityTimer = null;
+  natalCityInput.addEventListener('input', () => {
+    clearTimeout(cityTimer);
+    cityTimer = setTimeout(() => loadCities(natalCityInput.value.trim()), 200);
+  });
+
+  async function loadCities(q) {
+    try {
+      const d = await apiGet('/api/cities?q=' + encodeURIComponent(q));
+      const dl = document.getElementById('cities-list');
+      dl.innerHTML = (d.cities || []).map(c => `<option value="${esc(c)}"></option>`).join('');
+    } catch (_) {}
+  }
+
+  function renderNatalWheel(data) {
+    const cx = 170, cy = 170, rOuter = 152, rZodInner = 122, rPlanet = 98, rInner = 74;
+    const ascLon = data.asc ? data.asc.lon : 0;
+    // Преобразование эклиптической долготы в угол SVG (ASC слева = 180°, против часовой стрелки)
+    const toSvgRad = (lon) => {
+      const deg = 180 - (lon - ascLon);
+      return (deg * Math.PI) / 180;
+    };
+    const pt = (r, lon) => {
+      const a = toSvgRad(lon);
+      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+    };
+
+    const elColors = ['rgba(255,126,103,0.16)', 'rgba(110,214,158,0.14)', 'rgba(128,196,255,0.15)', 'rgba(159,133,255,0.17)'];
+    let segs = '';
+    for (let i = 0; i < 12; i++) {
+      const lon1 = i * 30, lon2 = (i + 1) * 30;
+      const [x1, y1] = pt(rOuter, lon1);
+      const [x2, y2] = pt(rOuter, lon2);
+      const [x3, y3] = pt(rZodInner, lon2);
+      const [x4, y4] = pt(rZodInner, lon1);
+      const dPath = `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${rOuter} ${rOuter} 0 0 0 ${x2.toFixed(1)} ${y2.toFixed(1)} L ${x3.toFixed(1)} ${y3.toFixed(1)} A ${rZodInner} ${rZodInner} 0 0 1 ${x4.toFixed(1)} ${y4.toFixed(1)} Z`;
+      const [gx, gy] = pt((rOuter + rZodInner) / 2, lon1 + 15);
+      segs += `<path d="${dPath}" fill="${elColors[i % 4]}" stroke="rgba(245,201,122,0.25)" stroke-width="0.8"/>`;
+      segs += `<text x="${gx.toFixed(1)}" y="${gy.toFixed(1)}" fill="#f5c97a" font-size="14" text-anchor="middle" dominant-baseline="central">${SIGNS[i][1]}</text>`;
+    }
+
+    // Аспекты внутри кольца
+    const aspColor = {
+      trine: '#5ee6b3',
+      sextile: '#67d8ff',
+      conjunction: '#f5c97a',
+      square: '#ff7a9e',
+      opposition: '#ff7a9e',
+    };
+    const bodyMap = Object.fromEntries(data.bodies.map(b => [b.id, b]));
+    let aspLines = '';
+    for (const a of (data.aspects || []).slice(0, 10)) {
+      const b1 = bodyMap[a.a], b2 = bodyMap[a.b];
+      if (!b1 || !b2) continue;
+      const [x1, y1] = pt(rInner, b1.lon);
+      const [x2, y2] = pt(rInner, b2.lon);
+      const col = aspColor[a.type] || '#9f85ff';
+      const dash = (a.type === 'square' || a.type === 'opposition') ? 'stroke-dasharray="4 3"' : '';
+      aspLines += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-opacity="0.6" stroke-width="1.2" ${dash}/>`;
+    }
+
+    // Разводим слишком близкие планеты, чтобы символы не накладывались
+    const sorted = [...data.bodies].sort((a, b) => a.lon - b.lon);
+    const placedLon = {};
+    for (let i = 0; i < sorted.length; i++) {
+      let l = sorted[i].lon;
+      if (i > 0) {
+        const prev = placedLon[sorted[i - 1].id];
+        if (l - prev < 13) l = prev + 13;
+      }
+      placedLon[sorted[i].id] = l;
+    }
+
+    let planetsSvg = '';
+    for (const b of data.bodies) {
+      const [tx, ty] = pt(rZodInner, b.lon);
+      const [px, py] = pt(rPlanet, placedLon[b.id]);
+      planetsSvg += `
+        <line x1="${tx.toFixed(1)}" y1="${ty.toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="rgba(245,201,122,0.45)" stroke-width="1"/>
+        <g class="planet-dot" data-body-id="${b.id}">
+          <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="13" fill="#151b38" stroke="#f5c97a" stroke-width="1.3"/>
+          <text x="${px.toFixed(1)}" y="${py.toFixed(1)}" fill="#fff" font-size="13.5" text-anchor="middle" dominant-baseline="central">${b.glyph}</text>
+        </g>
+      `;
+    }
+
+    let ascLine = '';
+    if (data.asc) {
+      const [ax1, ay1] = pt(rOuter + 6, data.asc.lon);
+      const [ax2, ay2] = pt(rOuter + 6, (data.asc.lon + 180) % 360);
+      ascLine = `
+        <line x1="${ax1.toFixed(1)}" y1="${ay1.toFixed(1)}" x2="${ax2.toFixed(1)}" y2="${ay2.toFixed(1)}" stroke="#f5c97a" stroke-width="1.4" stroke-dasharray="3 3" opacity="0.7"/>
+        <text x="${(ax1 + 12).toFixed(1)}" y="${(ay1 - 7).toFixed(1)}" fill="#f5c97a" font-size="10" font-weight="700">ASC</text>
+      `;
+    }
+
+    return `
+      <svg class="natal-svg" viewBox="0 0 340 340" role="img" aria-label="Колесо натальной карты">
+        <circle cx="${cx}" cy="${cy}" r="${rOuter}" fill="rgba(11,16,36,0.9)" stroke="rgba(245,201,122,0.45)" stroke-width="1.4"/>
+        ${segs}
+        <circle cx="${cx}" cy="${cy}" r="${rInner}" fill="rgba(9,12,26,0.85)" stroke="rgba(159,133,255,0.3)" stroke-width="1"/>
+        ${ascLine}
+        ${aspLines}
+        ${planetsSvg}
+      </svg>
+    `;
+  }
+
+  document.getElementById('natal-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('natal-error');
+    const resEl = document.getElementById('natal-result');
+    const btn = document.getElementById('natal-submit');
+    errEl.classList.add('hidden');
+
+    const birth = natalBirthInput.value;
+    const time = natalUnknownChk.checked ? '' : natalTimeInput.value;
+    const city = natalCityInput.value.trim();
+
+    localStorage.setItem('znak_birth', birth);
+    if (time) localStorage.setItem('znak_time', time);
+    if (city) localStorage.setItem('znak_city', city);
+
+    btn.disabled = true;
+    btn.textContent = 'Считаем положения планет…';
+    resEl.innerHTML = '<div class="skeleton-card"></div>';
+    haptic('medium');
+
+    try {
+      const d = await apiPost('/api/natal', { birth, time, city });
+
+      const ascHtml = d.asc ? `
+        <div class="body-card">
+          <div class="body-top">
+            <div class="body-title">⬆️ Асцендент в ${esc(d.asc.sign_prep)} ${d.asc.sign_glyph}</div>
+            <div class="body-deg">${esc(d.asc.deg_str)}</div>
+          </div>
+          <p class="body-text">${esc(d.asc.text)}</p>
+          ${d.mc ? `<p class="body-sub">Середина неба (MC): ${esc(d.mc.sign_ru)} ${d.mc.sign_glyph}, ${esc(d.mc.deg_str)}</p>` : ''}
+        </div>
+      ` : '';
+
+      const bodiesHtml = d.bodies.map(b => `
+        <div class="body-card" id="body-card-${b.id}">
+          <div class="body-top">
+            <div class="body-title">${b.glyph} ${esc(b.ru)} в ${esc(b.sign_prep)} ${b.sign_glyph}${b.retro ? ' ℞' : ''}</div>
+            <div class="body-deg">${esc(b.deg_str)}${b.house ? ` · ${b.house} дом` : ''}</div>
+          </div>
+          <p class="body-text">${esc(b.text)}</p>
+          ${b.house_text ? `<p class="body-sub">${esc(b.house_text)}</p>` : ''}
+        </div>
+      `).join('');
+
+      const elOrder = ['fire', 'earth', 'air', 'water'];
+      const elHtml = elOrder.map(k => `
+        <div class="el-pill">
+          <div class="n">${d.elements.counts[k]}</div>
+          <div class="l">${esc(d.elements.names[k])}</div>
+        </div>
+      `).join('');
+
+      const aspectsHtml = (d.aspects || []).map(a => `
+        <div class="body-card">
+          <div class="body-top">
+            <div class="body-title">${a.a_glyph}${a.b_glyph} ${esc(a.a_ru)} — ${esc(a.type_ru)} — ${esc(a.b_ru)}</div>
+            <div class="body-deg">орб ${a.orb}°</div>
+          </div>
+          <p class="body-text">${esc(a.text)}</p>
+        </div>
+      `).join('');
+
+      resEl.innerHTML = `
+        <div class="glass-card wheel-wrap">
+          <div class="section-title" style="width:100%">
+            <span>${esc(d.input.birth_ru)}${d.input.known_time ? ', ' + esc(d.input.time) : ''}</span>
+            <span class="pill">${esc(d.input.city)}</span>
+          </div>
+          ${renderNatalWheel(d)}
+          <p class="muted-note" style="text-align:center">Нажмите на символ планеты на колесе, чтобы перейти к её описанию</p>
+        </div>
+
+        <div class="glass-card">
+          <div class="section-title"><span>🔥 Баланс стихий</span></div>
+          <div class="elements-grid">${elHtml}</div>
+          <p class="block-text">${esc(d.elements.dominant.text)}</p>
+          ${d.elements.lacking ? `<p class="muted-note">${esc(d.elements.lacking.text)}</p>` : ''}
+        </div>
+
+        <div class="glass-card">
+          <div class="section-title"><span>✨ Положения планет</span></div>
+          ${ascHtml}
+          ${bodiesHtml}
+        </div>
+
+        ${aspectsHtml ? `
+          <div class="glass-card">
+            <div class="section-title"><span>🔭 Главные аспекты</span></div>
+            ${aspectsHtml}
+          </div>
+        ` : ''}
+
+        <p class="muted-note" style="padding:0 4px">${esc(d.disclaimer)}</p>
+      `;
+
+      resEl.querySelectorAll('.planet-dot').forEach(dot => {
+        dot.addEventListener('click', () => {
+          haptic('selection');
+          resEl.querySelectorAll('.body-card').forEach(c => c.classList.remove('highlighted'));
+          const card = document.getElementById('body-card-' + dot.dataset.bodyId);
+          if (card) {
+            card.classList.add('highlighted');
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      });
+    } catch (err) {
+      resEl.innerHTML = '';
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Построить натальную карту';
+    }
+  });
+
+  // ==================== TAB 4: СОЮЗ ====================
+  let compatMode = 'dates';
+
+  function initCompatSelects() {
+    const opts = SIGNS.map(([k, g, ru]) => `<option value="${k}">${g} ${ru}</option>`).join('');
+    document.getElementById('compat-sign1').innerHTML = opts;
+    document.getElementById('compat-sign2').innerHTML = opts;
+    document.getElementById('compat-sign1').value = currentSign;
+    document.getElementById('compat-sign2').value = 'leo';
+    if (localStorage.getItem('znak_birth')) {
+      document.getElementById('compat-birth1').value = localStorage.getItem('znak_birth');
+    }
+  }
+
+  document.querySelectorAll('#compat-modes .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      compatMode = btn.dataset.cmode;
+      haptic('selection');
+      document.querySelectorAll('#compat-modes .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('compat-dates-fields').classList.toggle('hidden', compatMode !== 'dates');
+      document.getElementById('compat-signs-fields').classList.toggle('hidden', compatMode !== 'signs');
+    });
+  });
+
+  document.getElementById('compat-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('compat-error');
+    const resEl = document.getElementById('compat-result');
+    const btn = document.getElementById('compat-submit');
+    errEl.classList.add('hidden');
+
+    const payload = compatMode === 'dates'
+      ? {
+          birth1: document.getElementById('compat-birth1').value,
+          birth2: document.getElementById('compat-birth2').value,
+        }
+      : {
+          sign1: document.getElementById('compat-sign1').value,
+          sign2: document.getElementById('compat-sign2').value,
+        };
+
+    btn.disabled = true;
+    btn.textContent = 'Считаем синастрию…';
+    resEl.innerHTML = '<div class="skeleton-card"></div>';
+    haptic('medium');
+
+    try {
+      const d = await apiPost('/api/compat', payload);
+
+      const pairHeader = d.mode === 'dates'
+        ? `<span>${d.person1.sun.glyph} ${esc(d.person1.sun.ru)}</span><span style="color:var(--gold)">✦</span><span>${d.person2.sun.glyph} ${esc(d.person2.sun.ru)}</span>`
+        : `<span>${d.sign1.glyph} ${esc(d.sign1.ru)}</span><span style="color:var(--gold)">✦</span><span>${d.sign2.glyph} ${esc(d.sign2.ru)}</span>`;
+
+      const factorsHtml = (d.factors || []).map(f => {
+        const bar = (typeof f.score === 'number' && f.max_score)
+          ? `<div class="factor-bar"><i style="width:${Math.round((f.score / f.max_score) * 100)}%"></i></div>`
+          : '';
+        const meta = f.pair ? `${esc(f.pair)}${f.aspect ? ' · ' + esc(f.aspect) : ''}` : '';
+        return `
+          <div class="factor-card">
+            <div class="factor-head">
+              <div class="factor-title">${f.icon || '✨'} ${esc(f.title)}</div>
+              ${meta ? `<div class="factor-meta">${meta}</div>` : ''}
+            </div>
+            ${bar}
+            <p class="block-text">${esc(f.text)}</p>
+          </div>
+        `;
+      }).join('');
+
+      resEl.innerHTML = `
+        <div class="glass-card hero-card compat-hero">
+          <div class="compat-pair-badges">${pairHeader}</div>
+          ${gaugeSvg(d.score, d.score + '%', 'союз', true)}
+          <p class="compat-verdict">${esc(d.verdict)}</p>
+        </div>
+        ${factorsHtml}
+        <p class="muted-note" style="padding:0 4px">${esc(d.disclaimer)}</p>
+      `;
+    } catch (err) {
+      resEl.innerHTML = '';
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Рассчитать совместимость';
+    }
+  });
+
+  // ==================== BOOT ====================
+  initStarfield();
+  initSignStrip();
+  initCompatSelects();
+  loadToday(currentSign);
+})();
