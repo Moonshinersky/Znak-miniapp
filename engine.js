@@ -689,9 +689,17 @@
     }
 
     const cityRaw = String(input.city || '').trim() || 'Москва';
-    const found = findCity(cityRaw);
+    let found = null;
+    if (Number.isFinite(Number(input.lat)) && Number.isFinite(Number(input.lon)) && input.lat !== '' && input.lon !== '' && input.lat != null && input.lon != null) {
+      const latN = Number(input.lat);
+      const lonN = Number(input.lon);
+      const tzN = (input.tz != null && input.tz !== '' && Number.isFinite(Number(input.tz))) ? Number(input.tz) : Math.round(lonN / 15);
+      found = { label: cityRaw, lat: Math.round(latN * 10000) / 10000, lon: Math.round(lonN * 10000) / 10000, tz: tzN, ru: input.ru ? 1 : 0 };
+    } else {
+      found = findCity(cityRaw);
+    }
     if (!found) {
-      throw new Error('Город «' + cityRaw + '» не найден в справочнике. Выберите ближайший крупный город (например, Москва, Санкт-Петербург, Казань).');
+      throw new Error('Город «' + cityRaw + '» не найден в локальной базе. Выберите вариант из выпадающего списка или нажмите «Найти онлайн».');
     }
 
     const tzEff = tzAdjust(birth, found.tz, found.ru);

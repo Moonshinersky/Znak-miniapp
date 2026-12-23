@@ -76,8 +76,11 @@
           </label>
           <div class="field">
             <label class="field-label" for="natal-city">Город рождения</label>
-            <input type="text" id="natal-city" class="input" list="cities-list" placeholder="Москва" value="Москва" autocomplete="off">
-            <datalist id="cities-list"></datalist>
+            <div class="city-combo">
+              <input type="text" id="natal-city" class="input" placeholder="Москва или любой город/посёлок" value="Москва" autocomplete="off">
+              <div class="city-dropdown hidden" id="city-dropdown" role="listbox"></div>
+            </div>
+            <div class="city-geo-note hidden" id="city-geo-note"></div>
             <div class="chip-row" id="city-chips">
               <button type="button" class="chip" data-city="Москва">Москва</button>
               <button type="button" class="chip" data-city="Санкт-Петербург">СПб</button>

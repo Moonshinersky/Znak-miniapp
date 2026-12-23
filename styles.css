@@ -1253,3 +1253,72 @@ body.sheet-open {
 
 .sheet-callout.support .sheet-callout-k { color: var(--emerald); }
 .sheet-callout.avoid .sheet-callout-k { color: var(--rose); }
+
+/* ==================== CITY AUTOCOMPLETE + ONLINE GEOCODING ==================== */
+.city-combo {
+  position: relative;
+}
+
+.city-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 5px);
+  z-index: 45;
+  max-height: 240px;
+  overflow-y: auto;
+  background: #121733;
+  border: 1px solid var(--border-gold);
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
+  padding: 5px;
+}
+
+.city-opt {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: inherit;
+}
+
+.city-opt:hover, .city-opt:active {
+  background: rgba(245, 201, 122, 0.14);
+}
+
+.city-opt-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.city-opt-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.city-opt.online-trigger {
+  color: var(--gold);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 3px;
+  padding-top: 9px;
+}
+
+.city-status {
+  padding: 9px 11px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.city-geo-note {
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--emerald);
+}
