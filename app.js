@@ -163,6 +163,7 @@
     sheetBackdrop.setAttribute('aria-hidden', 'false');
     detailSheet.setAttribute('aria-hidden', 'false');
     document.body.classList.add('sheet-open');
+    syncBackButton();
   }
 
   function closeDetailSheet() {
@@ -173,6 +174,7 @@
     sheetBackdrop.setAttribute('aria-hidden', 'true');
     detailSheet.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('sheet-open');
+    syncBackButton();
   }
 
   sheetBackdrop.addEventListener('click', closeDetailSheet);
@@ -259,8 +261,17 @@
   }
 
   // ==================== NAVIGATION & STARTAPP DEEP-LINKING ====================
-  const VALID_TABS = new Set(['today', 'tarot', 'natal', 'compat', 'totem', 'numerology', 'palmistry']);
-  let activeTab = 'today';
+  const VALID_TABS = new Set(['hub', 'today', 'tarot', 'natal', 'compat', 'totem', 'numerology', 'palmistry']);
+  const TAB_TITLES = {
+    today: '🌙 Прогноз на сегодня',
+    tarot: '🃏 Таро',
+    natal: '🌌 Натальная карта',
+    compat: '💫 Союз и совместимость',
+    totem: '🐾 Тотем и судьба',
+    numerology: '🔢 Числа и Пифагор',
+    palmistry: '✋ Сканер ладони',
+  };
+  let activeTab = 'hub';
   const loadedTabs = { today: false, tarot: false, natal: false, compat: false, totem: false, numerology: false, palmistry: false };
 
   function resolveInitialTab() {
@@ -274,28 +285,64 @@
     if (norm === 'mystic' || norm === 'totem' || norm === 'soul') return 'totem';
     if (norm === 'numerology' || norm === 'numbers') return 'numerology';
     if (norm === 'palmistry' || norm === 'palm') return 'palmistry';
-    return VALID_TABS.has(norm) ? norm : 'today';
+    return VALID_TABS.has(norm) ? norm : 'hub';
   }
 
-  function switchTab(tab, silent = false) {
-    if (!VALID_TABS.has(tab)) tab = 'today';
-    const changed = activeTab !== tab;
-    activeTab = tab;
-    if (changed && !silent) haptic('selection');
-    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.tab === tab));
-    document.querySelectorAll('.tab-btn').forEach(b => {
-      const isAct = b.dataset.tab === tab;
-      b.classList.toggle('active', isAct);
-      if (isAct && typeof b.scrollIntoView === 'function') b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    });
-    if (tab !== 'palmistry' && typeof stopPalmCamera === 'function') stopPalmCamera();
-    if (!silent) window.scrollTo({ top: 0, behavior: 'smooth' });
-
-    if (tg?.BackButton) {
-      if (tab !== 'today') tg.BackButton.show();
+  function syncBackButton() {
+    const sheetOpen = detailSheet && detailSheet.classList.contains('open');
+    const backbar = document.getElementById('nav-backbar');
+    const backTitle = document.getElementById('nav-back-title');
+    if (backbar) {
+      backbar.classList.toggle('hidden', activeTab === 'hub');
+      if (backTitle && activeTab !== 'hub') backTitle.textContent = TAB_TITLES[activeTab] || '';
+    }
+    if (tg && tg.BackButton) {
+      if (sheetOpen || activeTab !== 'hub') tg.BackButton.show();
       else tg.BackButton.hide();
     }
+  }
 
+  function handleBackNav() {
+    if (detailSheet && detailSheet.classList.contains('open')) {
+      closeDetailSheet();
+      return;
+    }
+    if (activeTab !== 'hub') {
+      switchTab('hub');
+    }
+  }
+
+  if (tg && tg.BackButton && typeof tg.BackButton.onClick === 'function') {
+    tg.BackButton.onClick(handleBackNav);
+  }
+
+  const navBackBtn = document.getElementById('nav-back-btn');
+  if (navBackBtn) {
+    navBackBtn.addEventListener('click', () => {
+      haptic('light');
+      switchTab('hub');
+    });
+  }
+
+  document.querySelectorAll('[data-hub-go]').forEach(el => {
+    el.addEventListener('click', () => {
+      haptic('light');
+      switchTab(el.dataset.hubGo);
+    });
+  });
+
+  function switchTab(tab, silent = false) {
+    if (!VALID_TABS.has(tab)) tab = 'hub';
+    const changed = activeTab !== tab;
+    activeTab = tab;
+    if (changed && !silent) haptic('light');
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.tab === tab));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    syncBackButton();
+    if (!loadedTabs.today && (tab === 'today' || tab === 'hub')) {
+      loadedTabs.today = true;
+      loadToday(currentSign);
+    }
     if (tab === 'tarot' && !loadedTabs.tarot) {
       loadedTabs.tarot = true;
       loadTarot(currentTarotMode);
@@ -318,16 +365,6 @@
     }
   }
 
-  if (tg?.BackButton) {
-    tg.BackButton.onClick(() => {
-      if (detailSheet.classList.contains('open')) closeDetailSheet();
-      else switchTab('today');
-    });
-  }
-
-  document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
 
   // ==================== TAB 1: СЕГОДНЯ ====================
   let currentSign = localStorage.getItem('znak_sign') || 'aries';
@@ -390,6 +427,18 @@
     `;
   }
 
+  function renderHubHero(d) {
+    if (!d) return;
+    const signEl = document.getElementById('hub-today-sign');
+    const luckEl = document.getElementById('hub-today-luck');
+    const dateEl = document.getElementById('hub-today-date');
+    const moonEl = document.getElementById('hub-today-moon');
+    if (signEl) signEl.textContent = `${d.sign.glyph} ${d.sign.ru}`;
+    if (luckEl) luckEl.textContent = `✨ ${Math.round(Number(d.luck) * 10)}%`;
+    if (dateEl) dateEl.textContent = `${d.weekday_ru}, ${d.date_ru}`;
+    if (moonEl) moonEl.textContent = `🌙 ${d.moon.phase_name}`;
+  }
+
   async function loadToday(sign) {
     const box = document.getElementById('today-content');
     box.innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card short"></div>';
@@ -403,6 +452,7 @@
 
       document.getElementById('topbar-date').textContent = `${d.weekday_ru}, ${d.date_ru}`;
       document.getElementById('topbar-moon').textContent = `🌙 ${d.moon.lunar_day} л.д.`;
+      renderHubHero(d);
 
       const mercBlock = d.mercury_retro
         ? `<div class="block-item taboo clickable-tile" data-today-detail="mercury">
@@ -1640,76 +1690,71 @@
     });
   }
 
+  function decodeAndDownscaleFile(file) {
+    return new Promise((resolve, reject) => {
+      const finishBitmap = (src, w, h, cleanup) => {
+        try {
+          const maxDim = 900;
+          const scale = Math.min(1, maxDim / Math.max(w || 1, h || 1));
+          const c = document.createElement('canvas');
+          c.width = Math.max(64, Math.round((w || 320) * scale));
+          c.height = Math.max(64, Math.round((h || 400) * scale));
+          c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+          if (cleanup) cleanup();
+          resolve(c);
+        } catch (err) {
+          if (cleanup) cleanup();
+          reject(err);
+        }
+      };
+
+      if (typeof createImageBitmap === 'function') {
+        createImageBitmap(file)
+          .then(bmp => finishBitmap(bmp, bmp.width, bmp.height, () => { try { bmp.close(); } catch (_) {} }))
+          .catch(() => fallbackFileReader());
+      } else {
+        fallbackFileReader();
+      }
+
+      function fallbackFileReader() {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => finishBitmap(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+          img.onerror = () => reject(new Error('Не удалось декодировать изображение.'));
+          img.src = reader.result;
+        };
+        reader.onerror = () => reject(new Error('Не удалось прочитать файл.'));
+        reader.readAsDataURL(file);
+      }
+    });
+  }
+
   function initPalmistryTab() {
-    const camBtn = document.getElementById('palm-cam-btn');
-    const camBox = document.getElementById('palm-camera-box');
-    const videoEl = document.getElementById('palm-video');
-    const shutterBtn = document.getElementById('palm-shutter-btn');
-    const cancelBtn = document.getElementById('palm-cam-cancel');
+    const camInput = document.getElementById('palm-camera-input');
     const photoInput = document.getElementById('palm-photo-input');
     const toggleBtn = document.getElementById('palm-toggle-overlay');
     const rescanBtn = document.getElementById('palm-rescan-btn');
     const errEl = document.getElementById('palm-error');
 
-    if (camBtn && !camBtn.dataset.bound) {
-      camBtn.dataset.bound = '1';
+    async function handlePalmFile(inputEl) {
+      const file = inputEl.files && inputEl.files[0];
+      inputEl.value = '';
+      if (!file) return;
+      errEl.classList.add('hidden');
+      try {
+        const scaledCanvas = await decodeAndDownscaleFile(file);
+        runPalmScanOnSource(scaledCanvas);
+      } catch (err) {
+        errEl.textContent = err.message || 'Не удалось обработать фото ладони.';
+        errEl.classList.remove('hidden');
+      }
+    }
 
-      camBtn.addEventListener('click', async () => {
-        errEl.classList.add('hidden');
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          errEl.textContent = 'Камера недоступна в этом браузере — нажмите «Загрузить фото ладони».';
-          errEl.classList.remove('hidden');
-          return;
-        }
-        try {
-          stopPalmCamera();
-          palmStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
-            audio: false,
-          });
-          videoEl.srcObject = palmStream;
-          camBox.classList.remove('hidden');
-          document.getElementById('palm-result-wrap').classList.add('hidden');
-          haptic('light');
-        } catch (err) {
-          errEl.textContent = 'Нет доступа к камере — вы можете загрузить готовое фото ладони кнопкой ниже.';
-          errEl.classList.remove('hidden');
-        }
-      });
-
-      shutterBtn.addEventListener('click', () => {
-        if (!videoEl.videoWidth) return;
-        const snap = document.createElement('canvas');
-        snap.width = videoEl.videoWidth;
-        snap.height = videoEl.videoHeight;
-        snap.getContext('2d').drawImage(videoEl, 0, 0);
-        stopPalmCamera();
-        runPalmScanOnSource(snap);
-      });
-
-      cancelBtn.addEventListener('click', () => {
-        stopPalmCamera();
-      });
-
-      photoInput.addEventListener('change', () => {
-        const file = photoInput.files && photoInput.files[0];
-        if (!file) return;
-        errEl.classList.add('hidden');
-        stopPalmCamera();
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = () => {
-          URL.revokeObjectURL(url);
-          runPalmScanOnSource(img);
-        };
-        img.onerror = () => {
-          URL.revokeObjectURL(url);
-          errEl.textContent = 'Не удалось прочитать выбранное изображение.';
-          errEl.classList.remove('hidden');
-        };
-        img.src = url;
-        photoInput.value = '';
-      });
+    if (camInput && !camInput.dataset.bound) {
+      camInput.dataset.bound = '1';
+      camInput.addEventListener('change', () => handlePalmFile(camInput));
+      photoInput.addEventListener('change', () => handlePalmFile(photoInput));
 
       toggleBtn.addEventListener('click', () => {
         showPalmOverlay = !showPalmOverlay;
@@ -1734,9 +1779,8 @@
   initStarfield();
   initSignStrip();
   initCompatSelects();
+  loadedTabs.today = true;
   loadToday(currentSign);
   const startTab = resolveInitialTab();
-  if (startTab !== 'today') {
-    switchTab(startTab, true);
-  }
+  switchTab(startTab, true);
 })();
