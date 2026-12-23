@@ -820,7 +820,7 @@ body::before {
 
 .elements-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -932,7 +932,7 @@ body::before {
   max-width: 520px;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
   background: rgba(9, 12, 27, 0.9);
   backdrop-filter: blur(18px);
@@ -1321,4 +1321,206 @@ body.sheet-open {
   margin-top: 5px;
   font-size: 11.5px;
   color: var(--emerald);
+}
+
+/* ==================== TAB 5: МИСТИКА (СУДЬБА / ЧИСЛА / ЛАДОНЬ) ==================== */
+.tabbar {
+  grid-template-columns: repeat(5, 1fr);
+  padding-left: 4px;
+  padding-right: 4px;
+}
+.tab-btn {
+  font-size: 10.5px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.tab-btn span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  max-width: 100%;
+}
+
+.num-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.num-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 12px;
+}
+
+.num-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.num-big {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--gold);
+  line-height: 1.1;
+  margin: 4px 0 3px;
+}
+
+.pyth-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pyth-cell {
+  background: rgba(14, 19, 38, 0.8);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 10px 6px;
+  text-align: center;
+}
+
+.pyth-cell.strong {
+  border-color: var(--border-gold);
+  background: rgba(245, 201, 122, 0.09);
+}
+
+.pyth-digits {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--gold);
+  min-height: 22px;
+  letter-spacing: 0.04em;
+}
+
+.pyth-title {
+  font-size: 11px;
+  color: var(--text);
+  margin-top: 2px;
+}
+
+.pyth-lvl {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+/* Palmistry interactive SVG + local photo overlay */
+.palm-stage {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 260 / 320;
+  margin: 6px auto 10px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, rgba(159, 133, 255, 0.16), rgba(9, 12, 26, 0.92));
+  border: 1px solid var(--border);
+}
+
+.palm-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.85;
+}
+
+.palm-svg {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.palm-line {
+  cursor: pointer;
+  transition: stroke-width 0.18s ease, filter 0.18s ease, opacity 0.18s ease;
+  opacity: 0.82;
+}
+
+.palm-line.active, .palm-line:hover {
+  stroke-width: 5.5;
+  opacity: 1;
+  filter: drop-shadow(0 0 8px rgba(245, 201, 122, 0.85));
+}
+
+.palm-photo-bar {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.palm-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.palm-opacity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 4px 4px;
+}
+
+.palm-opacity-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--gold);
+}
+
+.palm-group {
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.025);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.palm-group.focused {
+  border-color: var(--border-gold);
+  background: rgba(245, 201, 122, 0.07);
+}
+
+.palm-group-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold);
+  margin-bottom: 7px;
+}
+
+.pill-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pick-pill {
+  border: 1px solid var(--border);
+  background: rgba(14, 19, 38, 0.8);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.16s ease;
+}
+
+.pick-pill.active {
+  color: #14101f;
+  background: linear-gradient(135deg, var(--gold), #ffe1a8);
+  border-color: transparent;
 }
