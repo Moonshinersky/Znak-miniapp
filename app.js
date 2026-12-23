@@ -259,10 +259,11 @@
   }
 
   // ==================== NAVIGATION & STARTAPP DEEP-LINKING ====================
-  const VALID_TABS = new Set(['today', 'tarot', 'natal', 'compat']);
+  const VALID_TABS = new Set(['today', 'tarot', 'natal', 'compat', 'mystic']);
   let activeTab = 'today';
-  const loadedTabs = { today: false, tarot: false, natal: false, compat: false };
+  const loadedTabs = { today: false, tarot: false, natal: false, compat: false, mystic: false };
 
+  let initialMysticSub = 'totem';
   function resolveInitialTab() {
     const params = new URLSearchParams(window.location.search);
     const raw =
@@ -271,6 +272,18 @@
       params.get('tab') ||
       '';
     const norm = String(raw).trim().toLowerCase();
+    if (norm === 'mystic' || norm === 'totem' || norm === 'soul') {
+      initialMysticSub = 'totem';
+      return 'mystic';
+    }
+    if (norm === 'numerology' || norm === 'numbers') {
+      initialMysticSub = 'numerology';
+      return 'mystic';
+    }
+    if (norm === 'palmistry' || norm === 'palm') {
+      initialMysticSub = 'palmistry';
+      return 'mystic';
+    }
     return VALID_TABS.has(norm) ? norm : 'today';
   }
 
@@ -295,6 +308,10 @@
     if (tab === 'natal' && !loadedTabs.natal) {
       loadedTabs.natal = true;
       loadCities('');
+    }
+    if (tab === 'mystic' && !loadedTabs.mystic) {
+      loadedTabs.mystic = true;
+      initMysticTab(initialMysticSub);
     }
   }
 
@@ -1199,6 +1216,316 @@
       btn.textContent = 'Рассчитать совместимость';
     }
   });
+
+
+  // ==================== TAB 5: МИСТИКА (СУДЬБА / ЧИСЛА / ЛАДОНЬ) ====================
+  const mysticBirthInput = document.getElementById('mystic-birth');
+  const mysticNameInput = document.getElementById('mystic-name');
+  const mysticForm = document.getElementById('mystic-person-form');
+  const mysticErr = document.getElementById('mystic-error');
+  let currentMysticSub = 'totem';
+  let mysticInitialized = false;
+
+  const palmState = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('znak_palm') || 'null');
+      if (saved && typeof saved === 'object') return saved;
+    } catch (_) {}
+    return { hand: 'air', life: 'long', head: 'long', heart: 'curved', fate: 'long' };
+  })();
+  let focusedPalmLine = 'life';
+
+  function syncMysticInputsFromStorage() {
+    const savedBirth = localStorage.getItem('znak_birth');
+    const savedName = localStorage.getItem('znak_name');
+    if (savedBirth) mysticBirthInput.value = savedBirth;
+    if (savedName) mysticNameInput.value = savedName;
+  }
+
+  function switchMysticSub(sub, silent = false) {
+    currentMysticSub = sub;
+    if (!silent) haptic('selection');
+    document.querySelectorAll('#mystic-subtabs .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.msub === sub));
+    mysticForm.classList.toggle('hidden', sub === 'palmistry');
+    document.getElementById('mystic-pane-totem').classList.toggle('hidden', sub !== 'totem');
+    document.getElementById('mystic-pane-numerology').classList.toggle('hidden', sub !== 'numerology');
+    document.getElementById('mystic-pane-palmistry').classList.toggle('hidden', sub !== 'palmistry');
+    if (sub === 'palmistry') renderPalmistry();
+    else renderMysticData();
+  }
+
+  function renderMysticData() {
+    mysticErr.classList.add('hidden');
+    const M = window.ZnakMystic;
+    if (!M) return;
+    const birth = mysticBirthInput.value;
+    const name = mysticNameInput.value.trim();
+    if (birth) localStorage.setItem('znak_birth', birth);
+    localStorage.setItem('znak_name', name);
+
+    try {
+      if (currentMysticSub === 'totem') {
+        const d = M.buildDestiny(birth, name);
+        const box = document.getElementById('mystic-pane-totem');
+        const winHtml = d.future.windows.map((w, idx) => `
+          <div class="block-item clickable-tile" data-dest-win="${idx}">
+            <div class="block-head"><span>${w.icon} ${esc(w.period)}</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
+            <p class="block-text"><b>${esc(w.title)}.</b> ${esc(w.focus)}</p>
+          </div>
+        `).join('');
+
+        box.innerHTML = `
+          <div class="glass-card hero-card clickable-tile" data-dest-kind="totem">
+            <div class="hero-top">
+              <div class="hero-sign-title">
+                <div class="hero-glyph">${d.totem.icon}</div>
+                <div>
+                  <div class="hero-name">Тотем: ${esc(d.totem.name)} <span style="color:var(--gold);font-size:15px">›</span></div>
+                  <div class="hero-cls">Стихия: ${esc(d.totem.element)}</div>
+                </div>
+              </div>
+              <span class="pill">Судьба</span>
+            </div>
+            <p class="hero-headline">${esc(d.totem.gift)}</p>
+            <p class="muted-note">Совет дня: ${esc(d.totem.daily)}</p>
+          </div>
+
+          <div class="glass-card clickable-tile" data-dest-kind="past">
+            <div class="section-title">
+              <span>${d.past.icon} Прошлая жизнь · ${esc(d.past.role)}</span>
+              <span class="tile-cue">подробнее <span class="chev">›</span></span>
+            </div>
+            <div class="muted-note" style="margin:0 0 6px">${esc(d.past.era)}</div>
+            <p class="block-text">${esc(d.past.talent)}</p>
+            <p class="muted-note">Урок этой жизни: ${esc(d.past.lesson)}</p>
+          </div>
+
+          <div class="glass-card clickable-tile" data-dest-kind="wave">
+            <div class="section-title">
+              <span>🧭 Вектор будущего · ${esc(d.future.wave_title)}</span>
+              <span class="tile-cue">год ${d.future.personal_year} <span class="chev">›</span></span>
+            </div>
+            <p class="block-text">${esc(d.future.wave_text)}</p>
+          </div>
+
+          <div class="blocks-list">${winHtml}</div>
+        `;
+
+        box.querySelectorAll('[data-dest-kind]').forEach(el => {
+          bindTileClick(el, () => openDetailSheet(M.getDestinyDetail(el.dataset.destKind, null, d)));
+        });
+        box.querySelectorAll('[data-dest-win]').forEach(el => {
+          const w = d.future.windows[Number(el.dataset.destWin)];
+          bindTileClick(el, () => openDetailSheet(M.getDestinyDetail('window', w, d)));
+        });
+      } else if (currentMysticSub === 'numerology') {
+        const d = M.buildNumerology(birth, name);
+        const box = document.getElementById('mystic-pane-numerology');
+        const mainCardsHtml = d.cards.map((c, idx) => `
+          <div class="num-card clickable-tile" data-num-card="${idx}">
+            <div class="num-card-top">
+              <span class="metric-k">${c.icon} ${esc(c.label)}</span>
+              <span class="tile-cue"><span class="chev">›</span></span>
+            </div>
+            <div class="num-big">${c.value}</div>
+            <div class="metric-sub">${esc(c.title)}</div>
+          </div>
+        `).join('');
+
+        const cyclesHtml = d.cycles.map((c, idx) => `
+          <div class="block-item clickable-tile" data-num-cycle="${idx}">
+            <div class="block-head"><span>${c.icon} ${esc(c.label)} · ${c.value}</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
+            <p class="block-text"><b>${esc(c.title)}.</b> ${esc(c.text)}</p>
+          </div>
+        `).join('');
+
+        const pythHtml = d.pythagoras.cells.map((cell, idx) => `
+          <div class="pyth-cell clickable-tile ${cell.count >= 3 ? 'strong' : ''}" data-pyth-idx="${idx}">
+            <div class="pyth-digits">${esc(cell.display)}</div>
+            <div class="pyth-title">${esc(cell.title)}</div>
+            <div class="pyth-lvl">${esc(cell.level)} ›</div>
+          </div>
+        `).join('');
+
+        box.innerHTML = `
+          <div class="num-grid">${mainCardsHtml}</div>
+          ${!d.input.name ? '<p class="muted-note" style="margin:-4px 4px 12px">Укажите имя выше, чтобы дополнительно посчитать числа Судьбы, Души и Личности.</p>' : ''}
+          <div class="glass-card">
+            <div class="section-title">
+              <span>📐 Квадрат Пифагора (3×3)</span>
+              <span class="tile-cue">нажмите на ячейку <span class="chev">›</span></span>
+            </div>
+            <div class="pyth-grid">${pythHtml}</div>
+            <p class="muted-note">Дополнительные числа: ${d.pythagoras.working.join(' · ')}</p>
+          </div>
+          <div class="blocks-list">${cyclesHtml}</div>
+        `;
+
+        box.querySelectorAll('[data-num-card]').forEach(el => {
+          const item = d.cards[Number(el.dataset.numCard)];
+          bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('number', item, d)));
+        });
+        box.querySelectorAll('[data-num-cycle]').forEach(el => {
+          const item = d.cycles[Number(el.dataset.numCycle)];
+          bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('number', item, d)));
+        });
+        box.querySelectorAll('[data-pyth-idx]').forEach(el => {
+          const cell = d.pythagoras.cells[Number(el.dataset.pythIdx)];
+          bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('cell', cell, d)));
+        });
+      }
+    } catch (err) {
+      mysticErr.textContent = err.message;
+      mysticErr.classList.remove('hidden');
+    }
+  }
+
+  function renderPalmistry() {
+    const M = window.ZnakMystic;
+    if (!M) return;
+    try { localStorage.setItem('znak_palm', JSON.stringify(palmState)); } catch (_) {}
+
+    document.querySelectorAll('#palm-svg .palm-line').forEach(p => {
+      p.classList.toggle('active', p.dataset.palmLine === focusedPalmLine);
+    });
+
+    const ctrlBox = document.getElementById('palm-controls');
+    const handPills = Object.entries(M.HAND_ELEMENTS).map(([k, v]) => `
+      <button type="button" class="pick-pill ${palmState.hand === k ? 'active' : ''}" data-palm-hand="${k}">${v.icon} ${esc(v.name.replace('Рука ', ''))}</button>
+    `).join('');
+
+    const lineGroups = ['life', 'head', 'heart', 'fate'].map(id => {
+      const meta = M.PALM_LINES[id];
+      const pills = M.PALM_OPTIONS.map(o => `
+        <button type="button" class="pick-pill ${palmState[id] === o.key ? 'active' : ''}" data-palm-set="${id}:${o.key}">${esc(o.label)}</button>
+      `).join('');
+      return `
+        <div class="palm-group ${focusedPalmLine === id ? 'focused' : ''}" id="palm-group-${id}">
+          <div class="palm-group-title">${meta.icon} ${esc(meta.title)}</div>
+          <div class="pill-picker">${pills}</div>
+        </div>
+      `;
+    }).join('');
+
+    ctrlBox.innerHTML = `
+      <div class="palm-group">
+        <div class="palm-group-title">✋ Форма ладони (стихия руки)</div>
+        <div class="pill-picker">${handPills}</div>
+      </div>
+      ${lineGroups}
+    `;
+
+    ctrlBox.querySelectorAll('[data-palm-hand]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        palmState.hand = btn.dataset.palmHand;
+        haptic('selection');
+        renderPalmistry();
+      });
+    });
+
+    ctrlBox.querySelectorAll('[data-palm-set]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const [lid, opt] = btn.dataset.palmSet.split(':');
+        palmState[lid] = opt;
+        focusedPalmLine = lid;
+        haptic('selection');
+        renderPalmistry();
+      });
+    });
+
+    const d = M.buildPalmistry(palmState);
+    const readBox = document.getElementById('palm-reading');
+    const linesHtml = d.lines.map((l, idx) => `
+      <div class="block-item clickable-tile" data-palm-read="${idx}">
+        <div class="block-head"><span>${l.icon} ${esc(l.title)} · ${esc(l.optLabel)}</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
+        <p class="block-text">${esc(l.text)}</p>
+      </div>
+    `).join('');
+
+    readBox.innerHTML = `
+      <div class="glass-card hero-card clickable-tile" data-palm-kind="hand">
+        <div class="section-title">
+          <span>${d.hand.icon} ${esc(d.hand.name)}</span>
+          <span class="tile-cue">подробнее <span class="chev">›</span></span>
+        </div>
+        <div class="muted-note" style="margin:0 0 6px">${esc(d.hand.desc)}</div>
+        <p class="block-text">${esc(d.hand.summary)}</p>
+      </div>
+      <div class="glass-card compact clickable-tile" data-palm-kind="synthesis">
+        <div class="block-head"><span>✨ Сводный разбор ладони</span><span class="tile-cue">весь портрет <span class="chev">›</span></span></div>
+        <p class="block-text">${esc(d.synthesis)}</p>
+      </div>
+      <div class="blocks-list">${linesHtml}</div>
+    `;
+
+    readBox.querySelectorAll('[data-palm-kind]').forEach(el => {
+      bindTileClick(el, () => openDetailSheet(M.getPalmistryDetail(el.dataset.palmKind, null, d)));
+    });
+    readBox.querySelectorAll('[data-palm-read]').forEach(el => {
+      const l = d.lines[Number(el.dataset.palmRead)];
+      bindTileClick(el, () => openDetailSheet(M.getPalmistryDetail('line', l, d)));
+    });
+  }
+
+  function initMysticTab(sub = 'totem') {
+    syncMysticInputsFromStorage();
+    if (!mysticInitialized) {
+      mysticInitialized = true;
+      document.querySelectorAll('#mystic-subtabs .seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchMysticSub(btn.dataset.msub));
+      });
+      mysticForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        haptic('medium');
+        renderMysticData();
+      });
+      document.querySelectorAll('#palm-svg .palm-line').forEach(line => {
+        line.addEventListener('click', () => {
+          focusedPalmLine = line.dataset.palmLine;
+          haptic('selection');
+          renderPalmistry();
+          const grp = document.getElementById('palm-group-' + focusedPalmLine);
+          if (grp) grp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+
+      const photoInput = document.getElementById('palm-photo-input');
+      const photoImg = document.getElementById('palm-photo');
+      const clearBtn = document.getElementById('palm-photo-clear');
+      const opRow = document.getElementById('palm-opacity-row');
+      const opRange = document.getElementById('palm-opacity');
+      const palmSvg = document.getElementById('palm-svg');
+      let photoObjectUrl = null;
+
+      photoInput.addEventListener('change', () => {
+        const file = photoInput.files && photoInput.files[0];
+        if (!file) return;
+        if (photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
+        photoObjectUrl = URL.createObjectURL(file);
+        photoImg.src = photoObjectUrl;
+        photoImg.classList.remove('hidden');
+        clearBtn.classList.remove('hidden');
+        opRow.classList.remove('hidden');
+        palmSvg.style.opacity = String(Number(opRange.value) / 100);
+        haptic('light');
+      });
+
+      opRange.addEventListener('input', () => {
+        palmSvg.style.opacity = String(Number(opRange.value) / 100);
+      });
+
+      clearBtn.addEventListener('click', () => {
+        if (photoObjectUrl) { URL.revokeObjectURL(photoObjectUrl); photoObjectUrl = null; }
+        photoImg.src = '';
+        photoImg.classList.add('hidden');
+        clearBtn.classList.add('hidden');
+        opRow.classList.add('hidden');
+        photoInput.value = '';
+        palmSvg.style.opacity = '1';
+      });
+    }
+    switchMysticSub(sub, true);
+  }
 
   // ==================== BOOT ====================
   initStarfield();
