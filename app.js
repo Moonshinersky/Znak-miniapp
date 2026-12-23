@@ -693,26 +693,195 @@
     natalTimeInput.disabled = natalUnknownChk.checked;
   });
 
+  const cityDropdown = document.getElementById('city-dropdown');
+  const cityGeoNote = document.getElementById('city-geo-note');
+  let selectedGeo = null;
+  try {
+    const savedGeo = localStorage.getItem('znak_city_geo');
+    if (savedGeo) selectedGeo = JSON.parse(savedGeo);
+  } catch (_) {}
+
+  function showGeoNote(geo) {
+    if (!geo) {
+      cityGeoNote.classList.add('hidden');
+      cityGeoNote.textContent = '';
+      return;
+    }
+    const tzSign = geo.tz >= 0 ? '+' : '';
+    cityGeoNote.textContent = `📍 ${geo.label}: ${Number(geo.lat).toFixed(2)}°, ${Number(geo.lon).toFixed(2)}° · UTC${tzSign}${geo.tz}`;
+    cityGeoNote.classList.remove('hidden');
+  }
+
+  if (selectedGeo && selectedGeo.label === natalCityInput.value.trim()) {
+    showGeoNote(selectedGeo);
+  }
+
+  function tzOffsetFromIana(ianaTz, birthStr, fallbackLon) {
+    if (!ianaTz) return Math.round((fallbackLon || 0) / 15);
+    try {
+      const refDate = (birthStr && /^\d{4}-\d{2}-\d{2}$/.test(birthStr))
+        ? new Date(birthStr + 'T12:00:00Z')
+        : new Date();
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: ianaTz,
+        timeZoneName: 'shortOffset',
+      }).formatToParts(refDate);
+      const tzPart = parts.find(p => p.type === 'timeZoneName')?.value || '';
+      const m = tzPart.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+      if (m) {
+        const sign = m[1] === '-' ? -1 : 1;
+        const hrs = parseInt(m[2], 10) + (m[3] ? parseInt(m[3], 10) / 60 : 0);
+        return Math.round(sign * hrs * 2) / 2;
+      }
+      if (tzPart === 'GMT' || tzPart === 'UTC') return 0;
+    } catch (_) {}
+    return Math.round((fallbackLon || 0) / 15);
+  }
+
+  function hideCityDropdown() {
+    cityDropdown.classList.add('hidden');
+  }
+
+  let onlineReqId = 0;
+  async function searchOnlineCities(q) {
+    const reqId = ++onlineReqId;
+    cityDropdown.innerHTML = '<div class="city-status">🌐 Ищем населённый пункт онлайн…</div>';
+    cityDropdown.classList.remove('hidden');
+    try {
+      const url = 'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=6&language=ru&format=json';
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const data = await r.json();
+      if (reqId !== onlineReqId) return;
+      const list = Array.isArray(data.results) ? data.results : [];
+      if (!list.length) {
+        cityDropdown.innerHTML = '<div class="city-status">Ничего не найдено. Проверьте написание или выберите ближайший крупный город.</div>';
+        return;
+      }
+      const birthStr = natalBirthInput.value;
+      const items = list.map(it => {
+        const tz = tzOffsetFromIana(it.timezone, birthStr, it.longitude);
+        const sub = [it.admin1, it.country].filter(Boolean).join(', ');
+        return {
+          label: it.name,
+          sub,
+          lat: Number(it.latitude),
+          lon: Number(it.longitude),
+          tz,
+          ru: it.country_code === 'RU' ? 1 : 0,
+        };
+      });
+      cityDropdown.innerHTML = items.map((it, idx) => {
+        const tzSign = it.tz >= 0 ? '+' : '';
+        return `
+          <button type="button" class="city-opt" data-online-idx="${idx}">
+            <span class="city-opt-name">🌐 ${esc(it.label)}</span>
+            <span class="city-opt-sub">${esc(it.sub || 'Онлайн-поиск')} · UTC${tzSign}${it.tz}</span>
+          </button>
+        `;
+      }).join('');
+      cityDropdown.querySelectorAll('[data-online-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const picked = items[Number(btn.dataset.onlineIdx)];
+          natalCityInput.value = picked.label;
+          selectedGeo = picked;
+          try { localStorage.setItem('znak_city_geo', JSON.stringify(picked)); } catch (_) {}
+          showGeoNote(picked);
+          hideCityDropdown();
+          haptic('selection');
+        });
+      });
+    } catch (_) {
+      if (reqId !== onlineReqId) return;
+      cityDropdown.innerHTML = '<div class="city-status">Онлайн-поиск временно недоступен. Выберите ближайший город из локальной базы.</div>';
+    }
+  }
+
+  let cityTimer = null;
+  async function loadCities(q, allowDropdown = false) {
+    try {
+      const d = await apiGet('/api/cities?q=' + encodeURIComponent(q));
+      const local = d.cities || [];
+      if (!allowDropdown) return;
+
+      if (local.length === 0 && q.length >= 3) {
+        clearTimeout(cityTimer);
+        cityTimer = setTimeout(() => searchOnlineCities(q), 350);
+        cityDropdown.innerHTML = '<div class="city-status">В локальной базе не найдено — ищем онлайн…</div>';
+        cityDropdown.classList.remove('hidden');
+        return;
+      }
+
+      if (local.length === 0) {
+        hideCityDropdown();
+        return;
+      }
+
+      let html = local.map(c => `
+        <button type="button" class="city-opt" data-local-city="${esc(c)}">
+          <span class="city-opt-name">${esc(c)}</span>
+          <span class="city-opt-sub">Локальная база</span>
+        </button>
+      `).join('');
+
+      if (q.length >= 3 && local.length < 3) {
+        html += `
+          <button type="button" class="city-opt online-trigger" id="city-online-btn">
+            <span class="city-opt-name">🌐 Найти «${esc(q)}» онлайн</span>
+            <span class="city-opt-sub">Поиск посёлков и малых городов по всему миру</span>
+          </button>
+        `;
+      }
+
+      cityDropdown.innerHTML = html;
+      cityDropdown.classList.remove('hidden');
+
+      cityDropdown.querySelectorAll('[data-local-city]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          natalCityInput.value = btn.dataset.localCity;
+          selectedGeo = null;
+          localStorage.removeItem('znak_city_geo');
+          showGeoNote(null);
+          hideCityDropdown();
+          haptic('selection');
+        });
+      });
+
+      const onlineBtn = document.getElementById('city-online-btn');
+      if (onlineBtn) {
+        onlineBtn.addEventListener('click', () => searchOnlineCities(q));
+      }
+    } catch (_) {}
+  }
+
   document.querySelectorAll('#city-chips .chip').forEach(ch => {
     ch.addEventListener('click', () => {
       natalCityInput.value = ch.dataset.city;
+      selectedGeo = null;
+      localStorage.removeItem('znak_city_geo');
+      showGeoNote(null);
+      hideCityDropdown();
       haptic('selection');
     });
   });
 
-  let cityTimer = null;
   natalCityInput.addEventListener('input', () => {
+    selectedGeo = null;
+    showGeoNote(null);
     clearTimeout(cityTimer);
-    cityTimer = setTimeout(() => loadCities(natalCityInput.value.trim()), 200);
+    const q = natalCityInput.value.trim();
+    if (!q) { hideCityDropdown(); return; }
+    loadCities(q, true);
   });
 
-  async function loadCities(q) {
-    try {
-      const d = await apiGet('/api/cities?q=' + encodeURIComponent(q));
-      const dl = document.getElementById('cities-list');
-      dl.innerHTML = (d.cities || []).map(c => `<option value="${esc(c)}"></option>`).join('');
-    } catch (_) {}
-  }
+  natalCityInput.addEventListener('focus', () => {
+    const q = natalCityInput.value.trim();
+    if (q.length >= 2) loadCities(q, true);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.city-combo')) hideCityDropdown();
+  });
 
   function renderNatalWheel(data) {
     const cx = 170, cy = 170, rOuter = 152, rZodInner = 122, rPlanet = 98, rInner = 74;
@@ -817,7 +986,14 @@
     haptic('medium');
 
     try {
-      const d = await apiPost('/api/natal', { birth, time, city });
+      const natalPayload = { birth, time, city };
+      if (selectedGeo && selectedGeo.label.toLowerCase() === city.toLowerCase()) {
+        natalPayload.lat = selectedGeo.lat;
+        natalPayload.lon = selectedGeo.lon;
+        natalPayload.tz = selectedGeo.tz;
+        natalPayload.ru = selectedGeo.ru;
+      }
+      const d = await apiPost('/api/natal', natalPayload);
 
       const ascHtml = d.asc ? `
         <div class="body-card clickable-tile" data-natal-asc="1">
