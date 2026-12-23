@@ -244,10 +244,24 @@
           </div>
 
           <div class="palm-actions" id="palm-actions">
-            <label class="btn-gold palm-upload-btn" for="palm-camera-input">📷 Снять ладонь на камеру</label>
-            <input type="file" id="palm-camera-input" accept="image/*" capture="environment" class="hidden">
-            <label class="btn-ghost palm-upload-btn" for="palm-photo-input">🖼 Выбрать фото из галереи</label>
+            <label class="btn-gold palm-upload-btn" for="palm-photo-input">📷 Загрузить фото ладони</label>
             <input type="file" id="palm-photo-input" accept="image/*" class="hidden">
+            <p class="muted-note" style="text-align:center;margin:0 0 2px">Откройте фото ладони из галереи или снимите камерой телефона</p>
+            <button type="button" class="btn-ghost" id="palm-live-cam-btn">🎥 Живая камера (в окне)</button>
+          </div>
+
+          <!-- Optional Live Camera Viewfinder (gracefully closes on Telegram WebView block) -->
+          <div class="palm-camera-box hidden" id="palm-camera-box">
+            <video id="palm-video" class="palm-video" autoplay playsinline webkit-playsinline muted></video>
+            <svg class="palm-guide-svg" viewBox="0 0 260 320" aria-hidden="true">
+              <path d="M84 298 C74 265 64 242 54 205 C45 174 34 150 42 140 C49 131 61 139 70 156 L78 172 L76 82 C76 69 92 68 95 82 L101 136 L106 54 C107 40 124 40 125 54 L127 132 L136 56 C138 42 155 44 154 58 L152 136 L165 76 C168 63 184 67 181 80 L171 154 C178 184 176 238 158 298 Z"
+                fill="none" stroke="rgba(245,201,122,0.78)" stroke-width="2" stroke-dasharray="6 4"/>
+            </svg>
+            <div class="palm-cam-hint">Поместите открытую ладонь в контур при хорошем свете</div>
+            <div class="palm-cam-bar">
+              <button type="button" class="btn-gold" id="palm-shutter-btn">📸 Снять</button>
+              <button type="button" class="btn-ghost" id="palm-cam-cancel">✕ Отмена</button>
+            </div>
           </div>
 
           <!-- Result Canvas + Laser Scan Overlay -->

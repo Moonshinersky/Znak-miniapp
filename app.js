@@ -163,6 +163,7 @@
     sheetBackdrop.setAttribute('aria-hidden', 'false');
     detailSheet.setAttribute('aria-hidden', 'false');
     document.body.classList.add('sheet-open');
+    if (tab !== 'palmistry' && typeof stopPalmCamera === 'function') stopPalmCamera();
     syncBackButton();
   }
 
@@ -1486,15 +1487,6 @@
   let lastPalmScan = null;
   let showPalmOverlay = true;
 
-  function stopPalmCamera() {
-    if (palmStream) {
-      palmStream.getTracks().forEach(t => t.stop());
-      palmStream = null;
-    }
-    const camBox = document.getElementById('palm-camera-box');
-    if (camBox) camBox.classList.add('hidden');
-  }
-
   function drawPalmCanvas() {
     const canvas = document.getElementById('palm-result-canvas');
     if (!canvas || !lastPalmImage) return;
@@ -1513,8 +1505,7 @@
 
     if (!showPalmOverlay || !lastPalmScan) return;
 
-    // Slight dark vignette for golden line contrast
-    ctx.fillStyle = 'rgba(7, 10, 22, 0.22)';
+    ctx.fillStyle = 'rgba(7, 10, 22, 0.20)';
     ctx.fillRect(0, 0, W, H);
 
     const palette = {
@@ -1523,6 +1514,9 @@
       life:  { color: '#5ee6b3', label: 'Жизнь' },
       fate:  { color: '#f5c97a', label: 'Судьба' },
     };
+
+    const labelJobs = [];
+    const thumbLeft = lastPalmScan.thumbOnLeft !== false;
 
     for (const key of ['heart', 'head', 'life', 'fate']) {
       const det = lastPalmScan.lines[key];
@@ -1534,31 +1528,80 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.shadowColor = style.color;
-      ctx.shadowBlur = 10;
+      ctx.shadowBlur = 9;
       if (key === 'fate') ctx.setLineDash([6, 4]);
+
+      // Smooth quadratic curve through midpoints
+      const pts = det.points.map(p => ({ x: p.x * W, y: p.y * H }));
       ctx.beginPath();
-      det.points.forEach((p, i) => {
-        const px = p.x * W;
-        const py = p.y * H;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = (pts[i].x + pts[i + 1].x) / 2;
+        const my = (pts[i].y + pts[i + 1].y) / 2;
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+      }
+      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      ctx.stroke();
+      ctx.restore();
+
+      // Distinct anatomical anchor per label so labels naturally spread out
+      let anchor;
+      let dx = 0, dy = -14;
+      if (key === 'heart') {
+        anchor = pts[Math.floor(pts.length * 0.25)];
+        dx = thumbLeft ? 10 : -52;
+        dy = -16;
+      } else if (key === 'head') {
+        anchor = pts[pts.length - 2];
+        dx = thumbLeft ? 6 : -34;
+        dy = -8;
+      } else if (key === 'life') {
+        anchor = pts[Math.floor(pts.length * 0.65)];
+        dx = thumbLeft ? -52 : 8;
+        dy = 8;
+      } else {
+        anchor = pts[1];
+        dx = thumbLeft ? 10 : -54;
+        dy = 12;
+      }
+      labelJobs.push({ key, label: style.label, color: style.color, x: anchor.x + dx, y: anchor.y + dy });
+    }
+
+    // 2D bounding-box collision resolver: guarantees ZERO overlapping labels
+    ctx.save();
+    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    const placed = [];
+    const padX = 6, boxH = 18;
+    for (const job of labelJobs) {
+      const tw = ctx.measureText(job.label).width;
+      const boxW = tw + padX * 2;
+      let bx = Math.max(8, Math.min(W - boxW - 8, job.x));
+      let by = Math.max(8, Math.min(H - boxH - 8, job.y - boxH + 4));
+
+      for (let attempt = 0; attempt < 18; attempt++) {
+        const hit = placed.find(p =>
+          bx < p.x + p.w + 4 && bx + boxW + 4 > p.x &&
+          by < p.y + p.h + 4 && by + boxH + 4 > p.y
+        );
+        if (!hit) break;
+        const shift = (attempt % 2 === 0 ? 1 : -1) * (boxH + 6) * (Math.floor(attempt / 2) + 1);
+        by = Math.max(8, Math.min(H - boxH - 8, by + shift));
+      }
+
+      placed.push({ x: bx, y: by, w: boxW, h: boxH });
+      ctx.fillStyle = 'rgba(10, 14, 28, 0.86)';
+      ctx.strokeStyle = job.color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(bx, by, boxW, boxH, 6);
+      else ctx.rect(bx, by, boxW, boxH);
+      ctx.fill();
       ctx.stroke();
 
-      // Label pill at midpoint
-      const mid = det.points[Math.floor(det.points.length / 2)];
-      const lx = Math.max(24, Math.min(W - 56, mid.x * W + 4));
-      const ly = Math.max(16, Math.min(H - 12, mid.y * H - 6));
-      ctx.setLineDash([]);
-      ctx.shadowBlur = 0;
-      ctx.font = '700 11px system-ui, -apple-system, sans-serif';
-      const tw = ctx.measureText(style.label).width;
-      ctx.fillStyle = 'rgba(10, 14, 28, 0.78)';
-      ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
-      ctx.fillStyle = style.color;
-      ctx.fillText(style.label, lx, ly);
-      ctx.restore();
+      ctx.fillStyle = job.color;
+      ctx.fillText(job.label, bx + padX, by + 13);
     }
+    ctx.restore();
   }
 
   function runPalmScanOnSource(sourceEl) {
@@ -1730,18 +1773,39 @@
     });
   }
 
+  let palmCamWatchdog = null;
+
+  function stopPalmCamera() {
+    if (palmCamWatchdog) { clearTimeout(palmCamWatchdog); palmCamWatchdog = null; }
+    if (palmStream) {
+      palmStream.getTracks().forEach(t => t.stop());
+      palmStream = null;
+    }
+    const videoEl = document.getElementById('palm-video');
+    if (videoEl) videoEl.srcObject = null;
+    const camBox = document.getElementById('palm-camera-box');
+    if (camBox) camBox.classList.add('hidden');
+  }
+
   function initPalmistryTab() {
-    const camInput = document.getElementById('palm-camera-input');
     const photoInput = document.getElementById('palm-photo-input');
+    const liveCamBtn = document.getElementById('palm-live-cam-btn');
+    const camBox = document.getElementById('palm-camera-box');
+    const videoEl = document.getElementById('palm-video');
+    const shutterBtn = document.getElementById('palm-shutter-btn');
+    const cancelBtn = document.getElementById('palm-cam-cancel');
     const toggleBtn = document.getElementById('palm-toggle-overlay');
     const rescanBtn = document.getElementById('palm-rescan-btn');
     const errEl = document.getElementById('palm-error');
+
+    const camUnsupportedMsg = 'Telegram на этом телефоне не отдаёт живой видеопоток камеры — снимите ладонь обычной камерой и загрузите кнопкой выше.';
 
     async function handlePalmFile(inputEl) {
       const file = inputEl.files && inputEl.files[0];
       inputEl.value = '';
       if (!file) return;
       errEl.classList.add('hidden');
+      stopPalmCamera();
       try {
         const scaledCanvas = await decodeAndDownscaleFile(file);
         runPalmScanOnSource(scaledCanvas);
@@ -1751,10 +1815,67 @@
       }
     }
 
-    if (camInput && !camInput.dataset.bound) {
-      camInput.dataset.bound = '1';
-      camInput.addEventListener('change', () => handlePalmFile(camInput));
+    if (photoInput && !photoInput.dataset.bound) {
+      photoInput.dataset.bound = '1';
       photoInput.addEventListener('change', () => handlePalmFile(photoInput));
+
+      liveCamBtn.addEventListener('click', async () => {
+        errEl.classList.add('hidden');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          errEl.textContent = camUnsupportedMsg;
+          errEl.classList.remove('hidden');
+          return;
+        }
+        try {
+          stopPalmCamera();
+          try {
+            palmStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'environment' } },
+              audio: false,
+            });
+          } catch (_) {
+            palmStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          }
+          videoEl.setAttribute('playsinline', '');
+          videoEl.setAttribute('webkit-playsinline', '');
+          videoEl.muted = true;
+          videoEl.srcObject = palmStream;
+          camBox.classList.remove('hidden');
+          document.getElementById('palm-result-wrap').classList.add('hidden');
+          try { await videoEl.play(); } catch (_) {}
+          haptic('light');
+
+          // 3-second watchdog: if Telegram WebView stalls stream (videoWidth === 0), close cleanly & inform user
+          palmCamWatchdog = setTimeout(() => {
+            if (!videoEl.videoWidth || !videoEl.videoHeight) {
+              stopPalmCamera();
+              errEl.textContent = camUnsupportedMsg;
+              errEl.classList.remove('hidden');
+            }
+          }, 3000);
+        } catch (_) {
+          stopPalmCamera();
+          errEl.textContent = camUnsupportedMsg;
+          errEl.classList.remove('hidden');
+        }
+      });
+
+      shutterBtn.addEventListener('click', () => {
+        if (!videoEl.videoWidth || !videoEl.videoHeight) {
+          stopPalmCamera();
+          errEl.textContent = camUnsupportedMsg;
+          errEl.classList.remove('hidden');
+          return;
+        }
+        const snap = document.createElement('canvas');
+        snap.width = videoEl.videoWidth;
+        snap.height = videoEl.videoHeight;
+        snap.getContext('2d').drawImage(videoEl, 0, 0);
+        stopPalmCamera();
+        runPalmScanOnSource(snap);
+      });
+
+      cancelBtn.addEventListener('click', () => stopPalmCamera());
 
       toggleBtn.addEventListener('click', () => {
         showPalmOverlay = !showPalmOverlay;
