@@ -571,6 +571,318 @@
     return null;
   }
 
+
+  // ==================== CLIENT-SIDE PALM SCANNER CV ENGINE ====================
+  function analyzePalmPixels(rgba, width, height) {
+    const W = Math.max(16, Math.floor(width || 0));
+    const H = Math.max(16, Math.floor(height || 0));
+    const N = W * H;
+    const gray = new Float32Array(N);
+    const skin = new Uint8Array(N);
+
+    let skinCount = 0;
+    let sMinX = W, sMaxX = 0, sMinY = H, sMaxY = 0;
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const p = i * 4;
+        const r = rgba[p] || 0;
+        const g = rgba[p + 1] || 0;
+        const b = rgba[p + 2] || 0;
+        gray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        // YCbCr skin-tone heuristic
+        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        if (r > 55 && g > 35 && b > 20 && r > b && cb >= 75 && cb <= 132 && cr >= 130 && cr <= 178) {
+          skin[i] = 1;
+          skinCount++;
+          if (x < sMinX) sMinX = x;
+          if (x > sMaxX) sMaxX = x;
+          if (y < sMinY) sMinY = y;
+          if (y > sMaxY) sMaxY = y;
+        }
+      }
+    }
+
+    // Palm ROI with safe centered fallback if lighting/background is unusual
+    const skinRatio = skinCount / N;
+    let rx0, ry0, rx1, ry1;
+    if (skinRatio >= 0.08 && (sMaxX - sMinX) >= W * 0.22 && (sMaxY - sMinY) >= H * 0.22) {
+      // Trim outer fingers slightly to focus on the palm core
+      const bw = sMaxX - sMinX;
+      const bh = sMaxY - sMinY;
+      rx0 = Math.max(2, Math.floor(sMinX + bw * 0.08));
+      rx1 = Math.min(W - 3, Math.ceil(sMaxX - bw * 0.08));
+      ry0 = Math.max(2, Math.floor(sMinY + bh * 0.26));
+      ry1 = Math.min(H - 3, Math.ceil(sMaxY - bh * 0.06));
+    } else {
+      rx0 = Math.floor(W * 0.16);
+      rx1 = Math.ceil(W * 0.84);
+      ry0 = Math.floor(H * 0.18);
+      ry1 = Math.ceil(H * 0.86);
+    }
+    const roiW = Math.max(12, rx1 - rx0);
+    const roiH = Math.max(12, ry1 - ry0);
+
+    // Integral image for O(W*H) local mean
+    const integ = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) {
+      let rowSum = 0;
+      const rowOff = (y + 1) * (W + 1);
+      const prevOff = y * (W + 1);
+      for (let x = 0; x < W; x++) {
+        rowSum += gray[y * W + x];
+        integ[rowOff + x + 1] = integ[prevOff + x + 1] + rowSum;
+      }
+    }
+
+    function boxMean(cx, cy, rad) {
+      const x0 = Math.max(0, cx - rad);
+      const y0 = Math.max(0, cy - rad);
+      const x1 = Math.min(W - 1, cx + rad);
+      const y1 = Math.min(H - 1, cy + rad);
+      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const s = integ[(y1 + 1) * (W + 1) + (x1 + 1)]
+              - integ[y0 * (W + 1) + (x1 + 1)]
+              - integ[(y1 + 1) * (W + 1) + x0]
+              + integ[y0 * (W + 1) + x0];
+      return s / area;
+    }
+
+    // Crease-strength map (dark valley vs local neighborhood + Sobel gradient)
+    const crease = new Float32Array(N);
+    const rad = Math.max(4, Math.round(Math.min(roiW, roiH) * 0.045));
+    let sumCrease = 0;
+    let cntCrease = 0;
+
+    for (let y = ry0; y <= ry1; y++) {
+      for (let x = rx0; x <= rx1; x++) {
+        const i = y * W + x;
+        const lm = boxMean(x, y, rad);
+        const valley = Math.max(0, lm - gray[i] - 1.5);
+        const gx = -gray[(y - 1) * W + (x - 1)] + gray[(y - 1) * W + (x + 1)]
+                   - 2 * gray[y * W + (x - 1)] + 2 * gray[y * W + (x + 1)]
+                   - gray[(y + 1) * W + (x - 1)] + gray[(y + 1) * W + (x + 1)];
+        const gy = -gray[(y - 1) * W + (x - 1)] - 2 * gray[(y - 1) * W + x] - gray[(y - 1) * W + (x + 1)]
+                   + gray[(y + 1) * W + (x - 1)] + 2 * gray[(y + 1) * W + x] + gray[(y + 1) * W + (x + 1)];
+        const grad = Math.sqrt(gx * gx + gy * gy) * 0.12;
+        const val = valley * 1.45 + (valley > 0.8 ? grad : grad * 0.2);
+        crease[i] = val;
+        sumCrease += val;
+        cntCrease++;
+      }
+    }
+
+    const avgCrease = cntCrease > 0 ? sumCrease / cntCrease : 1;
+    const thresh = Math.max(2.2, avgCrease * 1.25);
+
+    // Smooth 1D coordinate array
+    function smoothPts(pts) {
+      if (pts.length <= 2) return pts;
+      return pts.map((p, idx) => {
+        let sx = 0, sy = 0, c = 0;
+        for (let k = Math.max(0, idx - 2); k <= Math.min(pts.length - 1, idx + 2); k++) {
+          sx += pts[k].x;
+          sy += pts[k].y;
+          c++;
+        }
+        return { x: sx / c, y: sy / c, s: p.s };
+      });
+    }
+
+    // Trace horizontal-ish band (Heart, Head)
+    function traceHorizontal(fx0, fx1, fy0, fy1, defaultYFrac) {
+      const steps = 22;
+      const xStart = rx0 + roiW * fx0;
+      const xEnd = rx0 + roiW * fx1;
+      const yMin = Math.max(ry0, Math.floor(ry0 + roiH * fy0));
+      const yMax = Math.min(ry1, Math.ceil(ry0 + roiH * fy1));
+      const raw = [];
+      let active = 0, gaps = 0, prevActive = false, branchHits = 0, totalStr = 0;
+
+      for (let s = 0; s < steps; s++) {
+        const x = Math.round(xStart + ((xEnd - xStart) * s) / (steps - 1));
+        let bestY = Math.round(ry0 + roiH * defaultYFrac);
+        let bestV = -1;
+        let secondV = -1;
+        let secondY = bestY;
+        for (let y = yMin; y <= yMax; y++) {
+          const v = crease[y * W + x];
+          if (v > bestV) {
+            if (Math.abs(y - bestY) > 4 && bestV > secondV) { secondV = bestV; secondY = bestY; }
+            bestV = v;
+            bestY = y;
+          } else if (Math.abs(y - bestY) > 4 && v > secondV) {
+            secondV = v;
+            secondY = y;
+          }
+        }
+        const isHit = bestV >= thresh;
+        if (isHit) {
+          active++;
+          totalStr += bestV;
+          if (secondV >= thresh * 0.82 && Math.abs(secondY - bestY) >= 5) branchHits++;
+        } else if (prevActive) {
+          gaps++;
+        }
+        prevActive = isHit;
+        raw.push({ x: x / W, y: bestY / H, s: bestV, hit: isHit });
+      }
+      return evaluateLine(smoothPts(raw), active / steps, gaps, branchHits / steps, totalStr / Math.max(1, active), true);
+    }
+
+    // Trace vertical-ish band (Fate)
+    function traceVertical(fx0, fx1, fy0, fy1, defaultXFrac) {
+      const steps = 20;
+      const yStart = ry0 + roiH * fy0;
+      const yEnd = ry0 + roiH * fy1;
+      const xMin = Math.max(rx0, Math.floor(rx0 + roiW * fx0));
+      const xMax = Math.min(rx1, Math.ceil(rx0 + roiW * fx1));
+      const raw = [];
+      let active = 0, gaps = 0, prevActive = false, branchHits = 0, totalStr = 0;
+
+      for (let s = 0; s < steps; s++) {
+        const y = Math.round(yStart + ((yEnd - yStart) * s) / (steps - 1));
+        let bestX = Math.round(rx0 + roiW * defaultXFrac);
+        let bestV = -1;
+        let secondV = -1;
+        let secondX = bestX;
+        for (let x = xMin; x <= xMax; x++) {
+          const v = crease[y * W + x];
+          if (v > bestV) {
+            if (Math.abs(x - bestX) > 4 && bestV > secondV) { secondV = bestV; secondX = bestX; }
+            bestV = v;
+            bestX = x;
+          } else if (Math.abs(x - bestX) > 4 && v > secondV) {
+            secondV = v;
+            secondX = x;
+          }
+        }
+        const isHit = bestV >= thresh;
+        if (isHit) {
+          active++;
+          totalStr += bestV;
+          if (secondV >= thresh * 0.82 && Math.abs(secondX - bestX) >= 5) branchHits++;
+        } else if (prevActive) {
+          gaps++;
+        }
+        prevActive = isHit;
+        raw.push({ x: bestX / W, y: y / H, s: bestV, hit: isHit });
+      }
+      return evaluateLine(smoothPts(raw), active / steps, gaps, branchHits / steps, totalStr / Math.max(1, active), false);
+    }
+
+    // Trace curved Life line arc around thumb mount
+    function traceLifeArc() {
+      const steps = 22;
+      const raw = [];
+      let active = 0, gaps = 0, prevActive = false, branchHits = 0, totalStr = 0;
+      const cx = rx0 + roiW * 0.12;
+      const cy = ry0 + roiH * 0.78;
+      const baseR = Math.min(roiW, roiH) * 0.42;
+
+      for (let s = 0; s < steps; s++) {
+        const t = s / (steps - 1);
+        const angle = -1.28 + t * 1.42; // sweeps from upper-left down toward lower-center
+        let bestX = Math.round(cx + Math.cos(angle) * baseR);
+        let bestY = Math.round(cy + Math.sin(angle) * baseR);
+        let bestV = -1;
+        let secondV = -1;
+        const rMin = baseR * 0.72;
+        const rMax = baseR * 1.28;
+        for (let r = rMin; r <= rMax; r += 2) {
+          const px = Math.round(cx + Math.cos(angle) * r);
+          const py = Math.round(cy + Math.sin(angle) * r);
+          if (px < rx0 || px > rx1 || py < ry0 || py > ry1) continue;
+          const v = crease[py * W + px];
+          if (v > bestV) {
+            if (bestV > secondV) secondV = bestV;
+            bestV = v;
+            bestX = px;
+            bestY = py;
+          } else if (v > secondV) {
+            secondV = v;
+          }
+        }
+        const isHit = bestV >= thresh;
+        if (isHit) {
+          active++;
+          totalStr += bestV;
+          if (secondV >= thresh * 0.85) branchHits++;
+        } else if (prevActive) {
+          gaps++;
+        }
+        prevActive = isHit;
+        raw.push({
+          x: Math.max(0.02, Math.min(0.98, bestX / W)),
+          y: Math.max(0.02, Math.min(0.98, bestY / H)),
+          s: bestV,
+          hit: isHit,
+        });
+      }
+      return evaluateLine(smoothPts(raw), active / steps, gaps, branchHits / steps, totalStr / Math.max(1, active), false);
+    }
+
+    function evaluateLine(pts, coverage, gaps, branchRatio, strength, isHoriz) {
+      // Curvature: max deviation from chord connecting first and last points
+      const a = pts[0], b = pts[pts.length - 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const chord = Math.hypot(dx, dy) || 0.001;
+      let maxDev = 0;
+      for (const p of pts) {
+        const dev = Math.abs(dy * p.x - dx * p.y + b.x * a.y - b.y * a.x) / chord;
+        if (dev > maxDev) maxDev = dev;
+      }
+      const curvature = maxDev / chord;
+
+      let optKey = 'long';
+      if (coverage < 0.34) optKey = 'short';
+      else if (gaps >= 3 && coverage < 0.72) optKey = 'broken';
+      else if (branchRatio >= 0.32) optKey = 'forked';
+      else if (curvature >= (isHoriz ? 0.14 : 0.18)) optKey = 'curved';
+      else optKey = 'long';
+
+      return {
+        optKey,
+        points: pts.map(p => ({ x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) })),
+        metrics: {
+          coverage: Number(coverage.toFixed(2)),
+          curvature: Number(curvature.toFixed(2)),
+          branching: Number(branchRatio.toFixed(2)),
+          gaps,
+          strength: Number((Number.isFinite(strength) ? strength : 0).toFixed(1)),
+        },
+      };
+    }
+
+    const heart = traceHorizontal(0.16, 0.86, 0.22, 0.42, 0.31);
+    const head  = traceHorizontal(0.14, 0.82, 0.40, 0.60, 0.49);
+    const life  = traceLifeArc();
+    const fate  = traceVertical(0.40, 0.62, 0.28, 0.84, 0.51);
+
+    // Hand element from palm aspect ratio + crease density
+    const aspect = roiW / roiH;
+    let hand = 'air';
+    if (aspect >= 0.96 && avgCrease < 6.5) hand = 'earth';
+    else if (aspect >= 0.88) hand = 'air';
+    else if (avgCrease >= 5.5) hand = 'water';
+    else hand = 'fire';
+
+    const avgCov = (heart.metrics.coverage + head.metrics.coverage + life.metrics.coverage + fate.metrics.coverage) / 4;
+    const confidence = Math.max(0.35, Math.min(0.98, Number((0.42 + avgCov * 0.52).toFixed(2))));
+
+    return {
+      hand,
+      config: { hand, life: life.optKey, head: head.optKey, heart: heart.optKey, fate: fate.optKey },
+      roi: { x: rx0 / W, y: ry0 / H, w: roiW / W, h: roiH / H, aspect: Number(aspect.toFixed(2)) },
+      lines: { life, head, heart, fate },
+      confidence,
+      skinRatio: Number(skinRatio.toFixed(2)),
+    };
+  }
+
   const api = {
     HAND_ELEMENTS,
     PALM_OPTIONS,
@@ -581,6 +893,7 @@
     getNumerologyDetail,
     buildPalmistry,
     getPalmistryDetail,
+    analyzePalmPixels,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
