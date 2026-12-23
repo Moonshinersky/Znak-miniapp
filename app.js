@@ -259,11 +259,10 @@
   }
 
   // ==================== NAVIGATION & STARTAPP DEEP-LINKING ====================
-  const VALID_TABS = new Set(['today', 'tarot', 'natal', 'compat', 'mystic']);
+  const VALID_TABS = new Set(['today', 'tarot', 'natal', 'compat', 'totem', 'numerology', 'palmistry']);
   let activeTab = 'today';
-  const loadedTabs = { today: false, tarot: false, natal: false, compat: false, mystic: false };
+  const loadedTabs = { today: false, tarot: false, natal: false, compat: false, totem: false, numerology: false, palmistry: false };
 
-  let initialMysticSub = 'totem';
   function resolveInitialTab() {
     const params = new URLSearchParams(window.location.search);
     const raw =
@@ -272,18 +271,9 @@
       params.get('tab') ||
       '';
     const norm = String(raw).trim().toLowerCase();
-    if (norm === 'mystic' || norm === 'totem' || norm === 'soul') {
-      initialMysticSub = 'totem';
-      return 'mystic';
-    }
-    if (norm === 'numerology' || norm === 'numbers') {
-      initialMysticSub = 'numerology';
-      return 'mystic';
-    }
-    if (norm === 'palmistry' || norm === 'palm') {
-      initialMysticSub = 'palmistry';
-      return 'mystic';
-    }
+    if (norm === 'mystic' || norm === 'totem' || norm === 'soul') return 'totem';
+    if (norm === 'numerology' || norm === 'numbers') return 'numerology';
+    if (norm === 'palmistry' || norm === 'palm') return 'palmistry';
     return VALID_TABS.has(norm) ? norm : 'today';
   }
 
@@ -293,7 +283,12 @@
     activeTab = tab;
     if (changed && !silent) haptic('selection');
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.tab === tab));
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      const isAct = b.dataset.tab === tab;
+      b.classList.toggle('active', isAct);
+      if (isAct && typeof b.scrollIntoView === 'function') b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+    if (tab !== 'palmistry' && typeof stopPalmCamera === 'function') stopPalmCamera();
     if (!silent) window.scrollTo({ top: 0, behavior: 'smooth' });
 
     if (tg?.BackButton) {
@@ -309,9 +304,17 @@
       loadedTabs.natal = true;
       loadCities('');
     }
-    if (tab === 'mystic' && !loadedTabs.mystic) {
-      loadedTabs.mystic = true;
-      initMysticTab(initialMysticSub);
+    if (tab === 'totem' && !loadedTabs.totem) {
+      loadedTabs.totem = true;
+      initTotemTab();
+    }
+    if (tab === 'numerology' && !loadedTabs.numerology) {
+      loadedTabs.numerology = true;
+      initNumerologyTab();
+    }
+    if (tab === 'palmistry' && !loadedTabs.palmistry) {
+      loadedTabs.palmistry = true;
+      initPalmistryTab();
     }
   }
 
@@ -1218,14 +1221,208 @@
   });
 
 
-  // ==================== TAB 5: МИСТИКА (СУДЬБА / ЧИСЛА / ЛАДОНЬ) ====================
-  const mysticBirthInput = document.getElementById('mystic-birth');
-  const mysticNameInput = document.getElementById('mystic-name');
-  const mysticForm = document.getElementById('mystic-person-form');
-  const mysticErr = document.getElementById('mystic-error');
-  let currentMysticSub = 'totem';
-  let mysticInitialized = false;
+  // ==================== TABS 5, 6, 7: ТОТЕМ / ЧИСЛА / ЛАДОНЬ (СКАНЕР) ====================
+  const totemBirthInput = document.getElementById('totem-birth');
+  const totemNameInput = document.getElementById('totem-name');
+  const numBirthInput = document.getElementById('num-birth');
+  const numNameInput = document.getElementById('num-name');
 
+  function syncPersonInputs(birth, name) {
+    if (birth) {
+      localStorage.setItem('znak_birth', birth);
+      if (totemBirthInput) totemBirthInput.value = birth;
+      if (numBirthInput) numBirthInput.value = birth;
+      const nb = document.getElementById('natal-birth');
+      if (nb) nb.value = birth;
+    }
+    if (typeof name === 'string') {
+      localStorage.setItem('znak_name', name);
+      if (totemNameInput) totemNameInput.value = name;
+      if (numNameInput) numNameInput.value = name;
+    }
+  }
+
+  function loadPersonInputsFromStorage() {
+    const b = localStorage.getItem('znak_birth');
+    const n = localStorage.getItem('znak_name');
+    if (b) {
+      if (totemBirthInput) totemBirthInput.value = b;
+      if (numBirthInput) numBirthInput.value = b;
+    }
+    if (n !== null) {
+      if (totemNameInput) totemNameInput.value = n;
+      if (numNameInput) numNameInput.value = n;
+    }
+  }
+
+  // ---- TAB 5: ТОТЕМ ----
+  function renderTotem() {
+    const errEl = document.getElementById('totem-error');
+    errEl.classList.add('hidden');
+    const M = window.ZnakMystic;
+    if (!M) return;
+    const birth = totemBirthInput.value;
+    const name = totemNameInput.value.trim();
+    syncPersonInputs(birth, name);
+    try {
+      const d = M.buildDestiny(birth, name);
+      const box = document.getElementById('totem-result');
+      const winHtml = d.future.windows.map((w, idx) => `
+        <div class="block-item clickable-tile" data-dest-win="${idx}">
+          <div class="block-head"><span>${w.icon} ${esc(w.period)}</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
+          <p class="block-text"><b>${esc(w.title)}.</b> ${esc(w.focus)}</p>
+        </div>
+      `).join('');
+
+      box.innerHTML = `
+        <div class="glass-card hero-card clickable-tile" data-dest-kind="totem">
+          <div class="hero-top">
+            <div class="hero-sign-title">
+              <div class="hero-glyph">${d.totem.icon}</div>
+              <div>
+                <div class="hero-name">Тотем: ${esc(d.totem.name)} <span style="color:var(--gold);font-size:15px">›</span></div>
+                <div class="hero-cls">Стихия: ${esc(d.totem.element)}</div>
+              </div>
+            </div>
+            <span class="pill">Тотем</span>
+          </div>
+          <p class="hero-headline">${esc(d.totem.gift)}</p>
+          <p class="muted-note">Совет дня: ${esc(d.totem.daily)}</p>
+        </div>
+
+        <div class="glass-card clickable-tile" data-dest-kind="past">
+          <div class="section-title">
+            <span>${d.past.icon} Прошлая жизнь · ${esc(d.past.role)}</span>
+            <span class="tile-cue">подробнее <span class="chev">›</span></span>
+          </div>
+          <div class="muted-note" style="margin:0 0 6px">${esc(d.past.era)}</div>
+          <p class="block-text">${esc(d.past.talent)}</p>
+          <p class="muted-note">Урок этой жизни: ${esc(d.past.lesson)}</p>
+        </div>
+
+        <div class="glass-card clickable-tile" data-dest-kind="wave">
+          <div class="section-title">
+            <span>🧭 Вектор будущего · ${esc(d.future.wave_title)}</span>
+            <span class="tile-cue">год ${d.future.personal_year} <span class="chev">›</span></span>
+          </div>
+          <p class="block-text">${esc(d.future.wave_text)}</p>
+        </div>
+
+        <div class="blocks-list">${winHtml}</div>
+      `;
+
+      box.querySelectorAll('[data-dest-kind]').forEach(el => {
+        bindTileClick(el, () => openDetailSheet(M.getDestinyDetail(el.dataset.destKind, null, d)));
+      });
+      box.querySelectorAll('[data-dest-win]').forEach(el => {
+        const w = d.future.windows[Number(el.dataset.destWin)];
+        bindTileClick(el, () => openDetailSheet(M.getDestinyDetail('window', w, d)));
+      });
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  function initTotemTab() {
+    loadPersonInputsFromStorage();
+    const form = document.getElementById('totem-form');
+    if (form && !form.dataset.bound) {
+      form.dataset.bound = '1';
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        haptic('medium');
+        renderTotem();
+      });
+    }
+    renderTotem();
+  }
+
+  // ---- TAB 6: ЧИСЛА ----
+  function renderNumerology() {
+    const errEl = document.getElementById('num-error');
+    errEl.classList.add('hidden');
+    const M = window.ZnakMystic;
+    if (!M) return;
+    const birth = numBirthInput.value;
+    const name = numNameInput.value.trim();
+    syncPersonInputs(birth, name);
+    try {
+      const d = M.buildNumerology(birth, name);
+      const box = document.getElementById('num-result');
+      const mainCardsHtml = d.cards.map((c, idx) => `
+        <div class="num-card clickable-tile" data-num-card="${idx}">
+          <div class="num-card-top">
+            <span class="metric-k">${c.icon} ${esc(c.label)}</span>
+            <span class="tile-cue"><span class="chev">›</span></span>
+          </div>
+          <div class="num-big">${c.value}</div>
+          <div class="metric-sub">${esc(c.title)}</div>
+        </div>
+      `).join('');
+
+      const cyclesHtml = d.cycles.map((c, idx) => `
+        <div class="block-item clickable-tile" data-num-cycle="${idx}">
+          <div class="block-head"><span>${c.icon} ${esc(c.label)} · ${c.value}</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
+          <p class="block-text"><b>${esc(c.title)}.</b> ${esc(c.text)}</p>
+        </div>
+      `).join('');
+
+      const pythHtml = d.pythagoras.cells.map((cell, idx) => `
+        <div class="pyth-cell clickable-tile ${cell.count >= 3 ? 'strong' : ''}" data-pyth-idx="${idx}">
+          <div class="pyth-digits">${esc(cell.display)}</div>
+          <div class="pyth-title">${esc(cell.title)}</div>
+          <div class="pyth-lvl">${esc(cell.level)} ›</div>
+        </div>
+      `).join('');
+
+      box.innerHTML = `
+        <div class="num-grid">${mainCardsHtml}</div>
+        ${!d.input.name ? '<p class="muted-note" style="margin:-4px 4px 12px">Укажите имя выше, чтобы дополнительно посчитать числа Судьбы, Души и Личности.</p>' : ''}
+        <div class="glass-card">
+          <div class="section-title">
+            <span>📐 Квадрат Пифагора (3×3)</span>
+            <span class="tile-cue">нажмите на ячейку <span class="chev">›</span></span>
+          </div>
+          <div class="pyth-grid">${pythHtml}</div>
+          <p class="muted-note">Дополнительные числа: ${d.pythagoras.working.join(' · ')}</p>
+        </div>
+        <div class="blocks-list">${cyclesHtml}</div>
+      `;
+
+      box.querySelectorAll('[data-num-card]').forEach(el => {
+        const item = d.cards[Number(el.dataset.numCard)];
+        bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('number', item, d)));
+      });
+      box.querySelectorAll('[data-num-cycle]').forEach(el => {
+        const item = d.cycles[Number(el.dataset.numCycle)];
+        bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('number', item, d)));
+      });
+      box.querySelectorAll('[data-pyth-idx]').forEach(el => {
+        const cell = d.pythagoras.cells[Number(el.dataset.pythIdx)];
+        bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('cell', cell, d)));
+      });
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  function initNumerologyTab() {
+    loadPersonInputsFromStorage();
+    const form = document.getElementById('num-form');
+    if (form && !form.dataset.bound) {
+      form.dataset.bound = '1';
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        haptic('medium');
+        renderNumerology();
+      });
+    }
+    renderNumerology();
+  }
+
+  // ---- TAB 7: ЛАДОНЬ (ВСТРОЕННЫЙ СКАНЕР + АВТО-РАСПОЗНАВАНИЕ ЛИНИЙ) ----
   const palmState = (() => {
     try {
       const saved = JSON.parse(localStorage.getItem('znak_palm') || 'null');
@@ -1233,161 +1430,138 @@
     } catch (_) {}
     return { hand: 'air', life: 'long', head: 'long', heart: 'curved', fate: 'long' };
   })();
-  let focusedPalmLine = 'life';
 
-  function syncMysticInputsFromStorage() {
-    const savedBirth = localStorage.getItem('znak_birth');
-    const savedName = localStorage.getItem('znak_name');
-    if (savedBirth) mysticBirthInput.value = savedBirth;
-    if (savedName) mysticNameInput.value = savedName;
-  }
+  let palmStream = null;
+  let lastPalmImage = null;
+  let lastPalmScan = null;
+  let showPalmOverlay = true;
 
-  function switchMysticSub(sub, silent = false) {
-    currentMysticSub = sub;
-    if (!silent) haptic('selection');
-    document.querySelectorAll('#mystic-subtabs .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.msub === sub));
-    mysticForm.classList.toggle('hidden', sub === 'palmistry');
-    document.getElementById('mystic-pane-totem').classList.toggle('hidden', sub !== 'totem');
-    document.getElementById('mystic-pane-numerology').classList.toggle('hidden', sub !== 'numerology');
-    document.getElementById('mystic-pane-palmistry').classList.toggle('hidden', sub !== 'palmistry');
-    if (sub === 'palmistry') renderPalmistry();
-    else renderMysticData();
-  }
-
-  function renderMysticData() {
-    mysticErr.classList.add('hidden');
-    const M = window.ZnakMystic;
-    if (!M) return;
-    const birth = mysticBirthInput.value;
-    const name = mysticNameInput.value.trim();
-    if (birth) localStorage.setItem('znak_birth', birth);
-    localStorage.setItem('znak_name', name);
-
-    try {
-      if (currentMysticSub === 'totem') {
-        const d = M.buildDestiny(birth, name);
-        const box = document.getElementById('mystic-pane-totem');
-        const winHtml = d.future.windows.map((w, idx) => `
-          <div class="block-item clickable-tile" data-dest-win="${idx}">
-            <div class="block-head"><span>${w.icon} ${esc(w.period)}</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
-            <p class="block-text"><b>${esc(w.title)}.</b> ${esc(w.focus)}</p>
-          </div>
-        `).join('');
-
-        box.innerHTML = `
-          <div class="glass-card hero-card clickable-tile" data-dest-kind="totem">
-            <div class="hero-top">
-              <div class="hero-sign-title">
-                <div class="hero-glyph">${d.totem.icon}</div>
-                <div>
-                  <div class="hero-name">Тотем: ${esc(d.totem.name)} <span style="color:var(--gold);font-size:15px">›</span></div>
-                  <div class="hero-cls">Стихия: ${esc(d.totem.element)}</div>
-                </div>
-              </div>
-              <span class="pill">Судьба</span>
-            </div>
-            <p class="hero-headline">${esc(d.totem.gift)}</p>
-            <p class="muted-note">Совет дня: ${esc(d.totem.daily)}</p>
-          </div>
-
-          <div class="glass-card clickable-tile" data-dest-kind="past">
-            <div class="section-title">
-              <span>${d.past.icon} Прошлая жизнь · ${esc(d.past.role)}</span>
-              <span class="tile-cue">подробнее <span class="chev">›</span></span>
-            </div>
-            <div class="muted-note" style="margin:0 0 6px">${esc(d.past.era)}</div>
-            <p class="block-text">${esc(d.past.talent)}</p>
-            <p class="muted-note">Урок этой жизни: ${esc(d.past.lesson)}</p>
-          </div>
-
-          <div class="glass-card clickable-tile" data-dest-kind="wave">
-            <div class="section-title">
-              <span>🧭 Вектор будущего · ${esc(d.future.wave_title)}</span>
-              <span class="tile-cue">год ${d.future.personal_year} <span class="chev">›</span></span>
-            </div>
-            <p class="block-text">${esc(d.future.wave_text)}</p>
-          </div>
-
-          <div class="blocks-list">${winHtml}</div>
-        `;
-
-        box.querySelectorAll('[data-dest-kind]').forEach(el => {
-          bindTileClick(el, () => openDetailSheet(M.getDestinyDetail(el.dataset.destKind, null, d)));
-        });
-        box.querySelectorAll('[data-dest-win]').forEach(el => {
-          const w = d.future.windows[Number(el.dataset.destWin)];
-          bindTileClick(el, () => openDetailSheet(M.getDestinyDetail('window', w, d)));
-        });
-      } else if (currentMysticSub === 'numerology') {
-        const d = M.buildNumerology(birth, name);
-        const box = document.getElementById('mystic-pane-numerology');
-        const mainCardsHtml = d.cards.map((c, idx) => `
-          <div class="num-card clickable-tile" data-num-card="${idx}">
-            <div class="num-card-top">
-              <span class="metric-k">${c.icon} ${esc(c.label)}</span>
-              <span class="tile-cue"><span class="chev">›</span></span>
-            </div>
-            <div class="num-big">${c.value}</div>
-            <div class="metric-sub">${esc(c.title)}</div>
-          </div>
-        `).join('');
-
-        const cyclesHtml = d.cycles.map((c, idx) => `
-          <div class="block-item clickable-tile" data-num-cycle="${idx}">
-            <div class="block-head"><span>${c.icon} ${esc(c.label)} · ${c.value}</span><span class="tile-cue">разбор <span class="chev">›</span></span></div>
-            <p class="block-text"><b>${esc(c.title)}.</b> ${esc(c.text)}</p>
-          </div>
-        `).join('');
-
-        const pythHtml = d.pythagoras.cells.map((cell, idx) => `
-          <div class="pyth-cell clickable-tile ${cell.count >= 3 ? 'strong' : ''}" data-pyth-idx="${idx}">
-            <div class="pyth-digits">${esc(cell.display)}</div>
-            <div class="pyth-title">${esc(cell.title)}</div>
-            <div class="pyth-lvl">${esc(cell.level)} ›</div>
-          </div>
-        `).join('');
-
-        box.innerHTML = `
-          <div class="num-grid">${mainCardsHtml}</div>
-          ${!d.input.name ? '<p class="muted-note" style="margin:-4px 4px 12px">Укажите имя выше, чтобы дополнительно посчитать числа Судьбы, Души и Личности.</p>' : ''}
-          <div class="glass-card">
-            <div class="section-title">
-              <span>📐 Квадрат Пифагора (3×3)</span>
-              <span class="tile-cue">нажмите на ячейку <span class="chev">›</span></span>
-            </div>
-            <div class="pyth-grid">${pythHtml}</div>
-            <p class="muted-note">Дополнительные числа: ${d.pythagoras.working.join(' · ')}</p>
-          </div>
-          <div class="blocks-list">${cyclesHtml}</div>
-        `;
-
-        box.querySelectorAll('[data-num-card]').forEach(el => {
-          const item = d.cards[Number(el.dataset.numCard)];
-          bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('number', item, d)));
-        });
-        box.querySelectorAll('[data-num-cycle]').forEach(el => {
-          const item = d.cycles[Number(el.dataset.numCycle)];
-          bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('number', item, d)));
-        });
-        box.querySelectorAll('[data-pyth-idx]').forEach(el => {
-          const cell = d.pythagoras.cells[Number(el.dataset.pythIdx)];
-          bindTileClick(el, () => openDetailSheet(M.getNumerologyDetail('cell', cell, d)));
-        });
-      }
-    } catch (err) {
-      mysticErr.textContent = err.message;
-      mysticErr.classList.remove('hidden');
+  function stopPalmCamera() {
+    if (palmStream) {
+      palmStream.getTracks().forEach(t => t.stop());
+      palmStream = null;
     }
+    const camBox = document.getElementById('palm-camera-box');
+    if (camBox) camBox.classList.add('hidden');
+  }
+
+  function drawPalmCanvas() {
+    const canvas = document.getElementById('palm-result-canvas');
+    if (!canvas || !lastPalmImage) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // Cover-fit source image
+    const iw = lastPalmImage.videoWidth || lastPalmImage.naturalWidth || lastPalmImage.width || W;
+    const ih = lastPalmImage.videoHeight || lastPalmImage.naturalHeight || lastPalmImage.height || H;
+    const scale = Math.max(W / iw, H / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    ctx.drawImage(lastPalmImage, (W - dw) / 2, (H - dh) / 2, dw, dh);
+
+    if (!showPalmOverlay || !lastPalmScan) return;
+
+    // Slight dark vignette for golden line contrast
+    ctx.fillStyle = 'rgba(7, 10, 22, 0.22)';
+    ctx.fillRect(0, 0, W, H);
+
+    const palette = {
+      heart: { color: '#ff7a9e', label: 'Сердце' },
+      head:  { color: '#67d8ff', label: 'Ум' },
+      life:  { color: '#5ee6b3', label: 'Жизнь' },
+      fate:  { color: '#f5c97a', label: 'Судьба' },
+    };
+
+    for (const key of ['heart', 'head', 'life', 'fate']) {
+      const det = lastPalmScan.lines[key];
+      if (!det || !det.points || det.points.length < 2) continue;
+      const style = palette[key];
+      ctx.save();
+      ctx.strokeStyle = style.color;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = style.color;
+      ctx.shadowBlur = 10;
+      if (key === 'fate') ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      det.points.forEach((p, i) => {
+        const px = p.x * W;
+        const py = p.y * H;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+
+      // Label pill at midpoint
+      const mid = det.points[Math.floor(det.points.length / 2)];
+      const lx = Math.max(24, Math.min(W - 56, mid.x * W + 4));
+      const ly = Math.max(16, Math.min(H - 12, mid.y * H - 6));
+      ctx.setLineDash([]);
+      ctx.shadowBlur = 0;
+      ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+      const tw = ctx.measureText(style.label).width;
+      ctx.fillStyle = 'rgba(10, 14, 28, 0.78)';
+      ctx.fillRect(lx - 4, ly - 11, tw + 8, 15);
+      ctx.fillStyle = style.color;
+      ctx.fillText(style.label, lx, ly);
+      ctx.restore();
+    }
+  }
+
+  function runPalmScanOnSource(sourceEl) {
+    const M = window.ZnakMystic;
+    if (!M || typeof M.analyzePalmPixels !== 'function') return;
+
+    const canvas = document.getElementById('palm-result-canvas');
+    const wrap = document.getElementById('palm-result-wrap');
+    const laser = document.getElementById('palm-laser');
+    const statusEl = document.getElementById('palm-scan-status');
+    const badgeEl = document.getElementById('palm-scan-badge');
+    const errEl = document.getElementById('palm-error');
+    errEl.classList.add('hidden');
+
+    lastPalmImage = sourceEl;
+    lastPalmScan = null;
+    wrap.classList.remove('hidden');
+    drawPalmCanvas();
+
+    laser.classList.remove('hidden');
+    statusEl.textContent = '✨ Идёт сканирование линий ладони…';
+    haptic('light');
+
+    setTimeout(() => {
+      try {
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const scan = M.analyzePalmPixels(imgData.data, canvas.width, canvas.height);
+        lastPalmScan = scan;
+        Object.assign(palmState, scan.config);
+        showPalmOverlay = true;
+        const tBtn = document.getElementById('palm-toggle-overlay');
+        if (tBtn) tBtn.textContent = '👁 Скрыть разметку линий';
+        laser.classList.add('hidden');
+        drawPalmCanvas();
+
+        const pct = Math.round(scan.confidence * 100);
+        statusEl.textContent = '✅ Распознаны 4 главные линии и форма ладони (точность ' + pct + '%)';
+        if (badgeEl) badgeEl.textContent = 'Скан ' + pct + '%';
+        haptic('medium');
+        renderPalmistry();
+      } catch (err) {
+        laser.classList.add('hidden');
+        errEl.textContent = 'Не удалось обработать изображение: ' + err.message;
+        errEl.classList.remove('hidden');
+      }
+    }, 750);
   }
 
   function renderPalmistry() {
     const M = window.ZnakMystic;
     if (!M) return;
     try { localStorage.setItem('znak_palm', JSON.stringify(palmState)); } catch (_) {}
-
-    document.querySelectorAll('#palm-svg .palm-line').forEach(p => {
-      p.classList.toggle('active', p.dataset.palmLine === focusedPalmLine);
-    });
 
     const ctrlBox = document.getElementById('palm-controls');
     const handPills = Object.entries(M.HAND_ELEMENTS).map(([k, v]) => `
@@ -1400,7 +1574,7 @@
         <button type="button" class="pick-pill ${palmState[id] === o.key ? 'active' : ''}" data-palm-set="${id}:${o.key}">${esc(o.label)}</button>
       `).join('');
       return `
-        <div class="palm-group ${focusedPalmLine === id ? 'focused' : ''}" id="palm-group-${id}">
+        <div class="palm-group" id="palm-group-${id}">
           <div class="palm-group-title">${meta.icon} ${esc(meta.title)}</div>
           <div class="pill-picker">${pills}</div>
         </div>
@@ -1427,7 +1601,6 @@
       btn.addEventListener('click', () => {
         const [lid, opt] = btn.dataset.palmSet.split(':');
         palmState[lid] = opt;
-        focusedPalmLine = lid;
         haptic('selection');
         renderPalmistry();
       });
@@ -1467,64 +1640,94 @@
     });
   }
 
-  function initMysticTab(sub = 'totem') {
-    syncMysticInputsFromStorage();
-    if (!mysticInitialized) {
-      mysticInitialized = true;
-      document.querySelectorAll('#mystic-subtabs .seg-btn').forEach(btn => {
-        btn.addEventListener('click', () => switchMysticSub(btn.dataset.msub));
-      });
-      mysticForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        haptic('medium');
-        renderMysticData();
-      });
-      document.querySelectorAll('#palm-svg .palm-line').forEach(line => {
-        line.addEventListener('click', () => {
-          focusedPalmLine = line.dataset.palmLine;
-          haptic('selection');
-          renderPalmistry();
-          const grp = document.getElementById('palm-group-' + focusedPalmLine);
-          if (grp) grp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        });
+  function initPalmistryTab() {
+    const camBtn = document.getElementById('palm-cam-btn');
+    const camBox = document.getElementById('palm-camera-box');
+    const videoEl = document.getElementById('palm-video');
+    const shutterBtn = document.getElementById('palm-shutter-btn');
+    const cancelBtn = document.getElementById('palm-cam-cancel');
+    const photoInput = document.getElementById('palm-photo-input');
+    const toggleBtn = document.getElementById('palm-toggle-overlay');
+    const rescanBtn = document.getElementById('palm-rescan-btn');
+    const errEl = document.getElementById('palm-error');
+
+    if (camBtn && !camBtn.dataset.bound) {
+      camBtn.dataset.bound = '1';
+
+      camBtn.addEventListener('click', async () => {
+        errEl.classList.add('hidden');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          errEl.textContent = 'Камера недоступна в этом браузере — нажмите «Загрузить фото ладони».';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        try {
+          stopPalmCamera();
+          palmStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+            audio: false,
+          });
+          videoEl.srcObject = palmStream;
+          camBox.classList.remove('hidden');
+          document.getElementById('palm-result-wrap').classList.add('hidden');
+          haptic('light');
+        } catch (err) {
+          errEl.textContent = 'Нет доступа к камере — вы можете загрузить готовое фото ладони кнопкой ниже.';
+          errEl.classList.remove('hidden');
+        }
       });
 
-      const photoInput = document.getElementById('palm-photo-input');
-      const photoImg = document.getElementById('palm-photo');
-      const clearBtn = document.getElementById('palm-photo-clear');
-      const opRow = document.getElementById('palm-opacity-row');
-      const opRange = document.getElementById('palm-opacity');
-      const palmSvg = document.getElementById('palm-svg');
-      let photoObjectUrl = null;
+      shutterBtn.addEventListener('click', () => {
+        if (!videoEl.videoWidth) return;
+        const snap = document.createElement('canvas');
+        snap.width = videoEl.videoWidth;
+        snap.height = videoEl.videoHeight;
+        snap.getContext('2d').drawImage(videoEl, 0, 0);
+        stopPalmCamera();
+        runPalmScanOnSource(snap);
+      });
+
+      cancelBtn.addEventListener('click', () => {
+        stopPalmCamera();
+      });
 
       photoInput.addEventListener('change', () => {
         const file = photoInput.files && photoInput.files[0];
         if (!file) return;
-        if (photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
-        photoObjectUrl = URL.createObjectURL(file);
-        photoImg.src = photoObjectUrl;
-        photoImg.classList.remove('hidden');
-        clearBtn.classList.remove('hidden');
-        opRow.classList.remove('hidden');
-        palmSvg.style.opacity = String(Number(opRange.value) / 100);
+        errEl.classList.add('hidden');
+        stopPalmCamera();
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          runPalmScanOnSource(img);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          errEl.textContent = 'Не удалось прочитать выбранное изображение.';
+          errEl.classList.remove('hidden');
+        };
+        img.src = url;
+        photoInput.value = '';
+      });
+
+      toggleBtn.addEventListener('click', () => {
+        showPalmOverlay = !showPalmOverlay;
+        toggleBtn.textContent = showPalmOverlay ? '👁 Скрыть разметку линий' : '👁 Показать разметку линий';
+        drawPalmCanvas();
+        haptic('selection');
+      });
+
+      rescanBtn.addEventListener('click', () => {
+        document.getElementById('palm-result-wrap').classList.add('hidden');
+        lastPalmImage = null;
+        lastPalmScan = null;
+        document.getElementById('palm-scan-badge').textContent = 'Авто-распознавание';
         haptic('light');
       });
-
-      opRange.addEventListener('input', () => {
-        palmSvg.style.opacity = String(Number(opRange.value) / 100);
-      });
-
-      clearBtn.addEventListener('click', () => {
-        if (photoObjectUrl) { URL.revokeObjectURL(photoObjectUrl); photoObjectUrl = null; }
-        photoImg.src = '';
-        photoImg.classList.add('hidden');
-        clearBtn.classList.add('hidden');
-        opRow.classList.add('hidden');
-        photoInput.value = '';
-        palmSvg.style.opacity = '1';
-      });
     }
-    switchMysticSub(sub, true);
+
+    renderPalmistry();
   }
 
   // ==================== BOOT ====================

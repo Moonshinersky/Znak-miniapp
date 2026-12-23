@@ -133,122 +133,132 @@
         <div id="compat-result"></div>
       </section>
 
-      <!-- ==================== TAB 5: МИСТИКА ==================== -->
-      <section class="view" id="view-mystic" data-tab="mystic">
-        <div class="segmented" id="mystic-subtabs">
-          <button type="button" class="seg-btn active" data-msub="totem">🐾 Судьба</button>
-          <button type="button" class="seg-btn" data-msub="numerology">🔢 Числа</button>
-          <button type="button" class="seg-btn" data-msub="palmistry">✋ Ладонь</button>
-        </div>
-
-        <form class="glass-card form-card" id="mystic-person-form">
+      <!-- ==================== TAB 5: ТОТЕМ ==================== -->
+      <section class="view" id="view-totem" data-tab="totem">
+        <form class="glass-card form-card" id="totem-form">
+          <div class="section-title">
+            <span>🐾 Тотем, прошлая жизнь и будущее</span>
+            <span class="pill">Судьба</span>
+          </div>
           <div class="form-grid">
             <div class="field">
-              <label class="field-label" for="mystic-birth">Дата рождения</label>
-              <input type="date" id="mystic-birth" class="input" required value="1995-07-25">
+              <label class="field-label" for="totem-birth">Дата рождения</label>
+              <input type="date" id="totem-birth" class="input" required value="1995-07-25">
             </div>
             <div class="field">
-              <label class="field-label" for="mystic-name">Имя (для оттенков и чисел)</label>
-              <input type="text" id="mystic-name" class="input" placeholder="Например: Алексей" maxlength="60">
+              <label class="field-label" for="totem-name">Имя (для оттенков)</label>
+              <input type="text" id="totem-name" class="input" placeholder="Например: Алексей" maxlength="60">
             </div>
           </div>
-          <button type="submit" class="btn-gold full" id="mystic-calc-btn">Рассчитать</button>
-          <div class="form-error hidden" id="mystic-error"></div>
+          <button type="submit" class="btn-gold full">Рассчитать тотем и судьбу</button>
+          <div class="form-error hidden" id="totem-error"></div>
         </form>
+        <div id="totem-result"></div>
+      </section>
 
-        <!-- Sub-view 1: Судьба -->
-        <div id="mystic-pane-totem"></div>
-
-        <!-- Sub-view 2: Числа -->
-        <div id="mystic-pane-numerology" class="hidden"></div>
-
-        <!-- Sub-view 3: Ладонь -->
-        <div id="mystic-pane-palmistry" class="hidden">
-          <div class="glass-card">
-            <div class="section-title">
-              <span>✋ Интерактивная карта ладони</span>
-              <span class="pill">Нажмите на линию</span>
+      <!-- ==================== TAB 6: ЧИСЛА ==================== -->
+      <section class="view" id="view-numerology" data-tab="numerology">
+        <form class="glass-card form-card" id="num-form">
+          <div class="section-title">
+            <span>🔢 Нумерология и Квадрат Пифагора</span>
+            <span class="pill">3×3</span>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label class="field-label" for="num-birth">Дата рождения</label>
+              <input type="date" id="num-birth" class="input" required value="1995-07-25">
             </div>
+            <div class="field">
+              <label class="field-label" for="num-name">Имя (кириллица / латиница)</label>
+              <input type="text" id="num-name" class="input" placeholder="Например: Алексей" maxlength="60">
+            </div>
+          </div>
+          <button type="submit" class="btn-gold full">Рассчитать числа</button>
+          <div class="form-error hidden" id="num-error"></div>
+        </form>
+        <div id="num-result"></div>
+      </section>
 
-            <div class="palm-stage" id="palm-stage">
-              <img id="palm-photo" class="palm-photo hidden" alt="Ваше фото ладони">
-              <svg class="palm-svg" id="palm-svg" viewBox="0 0 260 320" role="img" aria-label="Схема основных линий ладони">
-                <defs>
-                  <linearGradient id="palmFill" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="rgba(159,133,255,0.14)"/>
-                    <stop offset="100%" stop-color="rgba(245,201,122,0.08)"/>
-                  </linearGradient>
-                </defs>
-                <!-- Силуэт ладони -->
-                <path class="palm-outline" d="M84 298 C74 265 64 242 54 205 C45 174 34 150 42 140 C49 131 61 139 70 156 L78 172 L76 82 C76 69 92 68 95 82 L101 136 L106 54 C107 40 124 40 125 54 L127 132 L136 56 C138 42 155 44 154 58 L152 136 L165 76 C168 63 184 67 181 80 L171 154 C178 184 176 238 158 298 Z"
-                  fill="url(#palmFill)" stroke="rgba(245,201,122,0.42)" stroke-width="1.6" stroke-linejoin="round"/>
-                <!-- 4 главные линии (кликабельные) -->
-                <path class="palm-line" data-palm-line="heart" d="M168 164 C146 168 118 165 92 150" fill="none" stroke="#ff7a9e" stroke-width="3.6" stroke-linecap="round"/>
-                <path class="palm-line" data-palm-line="head"  d="M84 176 C112 182 138 190 162 204" fill="none" stroke="#67d8ff" stroke-width="3.6" stroke-linecap="round"/>
-                <path class="palm-line" data-palm-line="life"  d="M84 176 C106 196 112 232 98 278" fill="none" stroke="#5ee6b3" stroke-width="3.6" stroke-linecap="round"/>
-                <path class="palm-line" data-palm-line="fate"  d="M126 284 C128 242 129 206 125 154" fill="none" stroke="#f5c97a" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="5 3"/>
-                <!-- Подписи -->
-                <text x="174" y="166" fill="#ff9eb8" font-size="11" font-weight="700">Сердце</text>
-                <text x="166" y="210" fill="#8ee3ff" font-size="11" font-weight="700">Ум</text>
-                <text x="48"  y="246" fill="#7ff0c6" font-size="11" font-weight="700">Жизнь</text>
-                <text x="132" y="276" fill="#f5c97a" font-size="11" font-weight="700">Судьба</text>
-              </svg>
-            </div>
-
-            <div class="palm-photo-bar">
-              <label class="btn-ghost palm-upload-btn" for="palm-photo-input">📷 Наложить своё фото ладони</label>
-              <input type="file" id="palm-photo-input" accept="image/*" class="hidden">
-              <button type="button" class="btn-ghost hidden" id="palm-photo-clear">✕ Убрать фото</button>
-            </div>
-            <div class="palm-opacity-row hidden" id="palm-opacity-row">
-              <span class="field-label" style="margin:0">Прозрачность схемы</span>
-              <input type="range" id="palm-opacity" min="25" max="100" value="85">
-            </div>
-            <p class="muted-note" style="text-align:center">🔒 Фото не загружается на сервер и остаётся только на вашем устройстве.</p>
+      <!-- ==================== TAB 7: ЛАДОНЬ (СКАНЕР) ==================== -->
+      <section class="view" id="view-palmistry" data-tab="palmistry">
+        <div class="glass-card">
+          <div class="section-title">
+            <span>✋ Сканер ладони</span>
+            <span class="pill" id="palm-scan-badge">Авто-распознавание</span>
           </div>
 
-          <div class="glass-card" id="palm-controls"></div>
-          <div id="palm-reading"></div>
+          <div class="palm-actions" id="palm-actions">
+            <button type="button" class="btn-gold" id="palm-cam-btn">📷 Сканировать камерой</button>
+            <label class="btn-ghost palm-upload-btn" for="palm-photo-input">🖼 Загрузить фото ладони</label>
+            <input type="file" id="palm-photo-input" accept="image/*" class="hidden">
+          </div>
+
+          <!-- Live Camera Viewfinder -->
+          <div class="palm-camera-box hidden" id="palm-camera-box">
+            <video id="palm-video" class="palm-video" autoplay playsinline muted></video>
+            <svg class="palm-guide-svg" viewBox="0 0 260 320" aria-hidden="true">
+              <path d="M84 298 C74 265 64 242 54 205 C45 174 34 150 42 140 C49 131 61 139 70 156 L78 172 L76 82 C76 69 92 68 95 82 L101 136 L106 54 C107 40 124 40 125 54 L127 132 L136 56 C138 42 155 44 154 58 L152 136 L165 76 C168 63 184 67 181 80 L171 154 C178 184 176 238 158 298 Z"
+                fill="none" stroke="rgba(245,201,122,0.78)" stroke-width="2" stroke-dasharray="6 4"/>
+            </svg>
+            <div class="palm-cam-hint">Поместите открытую ладонь в контур при хорошем свете</div>
+            <div class="palm-cam-bar">
+              <button type="button" class="btn-gold" id="palm-shutter-btn">✨ Снять и распознать</button>
+              <button type="button" class="btn-ghost" id="palm-cam-cancel">✕ Отмена</button>
+            </div>
+          </div>
+
+          <!-- Result Canvas + Laser Scan Overlay -->
+          <div class="palm-result-wrap hidden" id="palm-result-wrap">
+            <canvas id="palm-result-canvas" class="palm-result-canvas" width="320" height="400"></canvas>
+            <div class="palm-laser hidden" id="palm-laser"></div>
+            <div class="palm-scan-status" id="palm-scan-status"></div>
+            <div class="palm-photo-bar" style="margin-top:8px">
+              <button type="button" class="btn-ghost" id="palm-toggle-overlay">👁 Скрыть разметку линий</button>
+              <button type="button" class="btn-ghost" id="palm-rescan-btn">🔄 Сканировать заново</button>
+            </div>
+          </div>
+
+          <div class="form-error hidden" id="palm-error"></div>
+          <p class="muted-note" style="text-align:center;margin-top:8px">🔒 Сканирование происходит локально на вашем устройстве — фото никуда не отправляется.</p>
         </div>
+
+        <div id="palm-reading"></div>
+
+        <details class="glass-card palm-manual-drawer" id="palm-manual-drawer">
+          <summary class="palm-drawer-summary">⚙️ Подправить линии вручную</summary>
+          <div id="palm-controls" style="margin-top:10px"></div>
+        </details>
       </section>
     </main>
 
-    <nav class="tabbar" aria-label="Навигация">
+    <nav class="tabbar" id="tabbar" aria-label="Разделы">
       <button type="button" class="tab-btn active" data-tab="today">
-        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="4"/>
-          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-        </svg>
+        <span class="tab-emoji" aria-hidden="true">🌙</span>
         <span>Сегодня</span>
       </button>
       <button type="button" class="tab-btn" data-tab="tarot">
-        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="5" y="3" width="14" height="18" rx="2.5"/>
-          <path d="M12 8l1.6 3.2L17 12l-3.4.8L12 16l-1.6-3.2L7 12l3.4-.8z"/>
-        </svg>
+        <span class="tab-emoji" aria-hidden="true">🃏</span>
         <span>Таро</span>
       </button>
       <button type="button" class="tab-btn" data-tab="natal">
-        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="9"/>
-          <circle cx="12" cy="12" r="4"/>
-          <path d="M12 3v5M12 16v5M3 12h5M16 12h5"/>
-        </svg>
+        <span class="tab-emoji" aria-hidden="true">🌌</span>
         <span>Натал</span>
       </button>
       <button type="button" class="tab-btn" data-tab="compat">
-        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 21s-7-4.35-9.33-8.67C.92 9.08 2.95 5 6.8 5c2.1 0 3.74 1.15 5.2 2.95C13.46 6.15 15.1 5 17.2 5c3.85 0 5.88 4.08 4.13 7.33C19 16.65 12 21 12 21z"/>
-        </svg>
+        <span class="tab-emoji" aria-hidden="true">💫</span>
         <span>Союз</span>
       </button>
-      <button type="button" class="tab-btn" data-tab="mystic">
-        <svg viewBox="0 0 24 24" class="tab-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3l1.4 4.2L18 8.6l-4.6 1.4L12 14.2 10.6 10 6 8.6l4.6-1.4z"/>
-          <path d="M18.5 14.2l.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7z"/>
-          <path d="M6.2 15.4c1.8 2.6 5.4 3.4 8.2 1.8"/>
-        </svg>
-        <span>Мистика</span>
+      <button type="button" class="tab-btn" data-tab="totem">
+        <span class="tab-emoji" aria-hidden="true">🐾</span>
+        <span>Тотем</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="numerology">
+        <span class="tab-emoji" aria-hidden="true">🔢</span>
+        <span>Числа</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="palmistry">
+        <span class="tab-emoji" aria-hidden="true">✋</span>
+        <span>Ладонь</span>
       </button>
     </nav>
   </div>

@@ -1524,3 +1524,140 @@ body.sheet-open {
   background: linear-gradient(135deg, var(--gold), #ffe1a8);
   border-color: transparent;
 }
+
+/* ==================== 7-TAB SCROLLABLE DOCK + PALM SCANNER ==================== */
+.tabbar {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 4px;
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.tabbar::-webkit-scrollbar {
+  display: none;
+}
+.tab-btn {
+  flex: 0 0 auto;
+  min-width: 68px;
+  scroll-snap-align: center;
+  font-size: 11px;
+  padding: 6px 6px 5px;
+}
+.tab-emoji {
+  font-size: 19px;
+  line-height: 1.1;
+}
+
+.palm-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+.palm-actions .btn-gold,
+.palm-actions .btn-ghost {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+}
+
+.palm-camera-box {
+  position: relative;
+  margin-top: 10px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border-gold);
+  background: #070a16;
+}
+.palm-video {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  display: block;
+}
+.palm-guide-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: calc(100% - 62px);
+  pointer-events: none;
+}
+.palm-cam-hint {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #fff6dc;
+  background: rgba(8, 11, 24, 0.72);
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 201, 122, 0.35);
+}
+.palm-cam-bar {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(8, 11, 24, 0.92);
+}
+.palm-cam-bar .btn-gold {
+  flex: 1;
+}
+
+.palm-result-wrap {
+  position: relative;
+  margin-top: 10px;
+  text-align: center;
+}
+.palm-result-canvas {
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 4 / 5;
+  border-radius: 16px;
+  border: 1px solid var(--border-gold);
+  background: #090d1c;
+  display: block;
+  margin: 0 auto;
+}
+.palm-laser {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 320px);
+  height: 3px;
+  top: 8px;
+  background: linear-gradient(90deg, transparent, #f5c97a, #fff4d1, #f5c97a, transparent);
+  box-shadow: 0 0 18px 4px rgba(245, 201, 122, 0.75);
+  animation: palmLaserScan 0.85s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes palmLaserScan {
+  from { top: 10px; }
+  to { top: calc(100% - 92px); }
+}
+.palm-scan-status {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.palm-manual-drawer {
+  margin-top: 12px;
+}
+.palm-drawer-summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--gold);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.palm-drawer-summary::-webkit-details-marker {
+  display: none;
+}
