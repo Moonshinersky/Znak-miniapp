@@ -1825,3 +1825,83 @@ body.sheet-open {
   line-height: 1.32;
   color: var(--muted);
 }
+
+/* ==================== TAROT CARD IMAGES (RWS 1909, public domain) ==================== */
+.tarot-front {
+  padding: 9px 9px 10px;
+  gap: 6px;
+}
+
+.tarot-art {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(8, 10, 24, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(245, 201, 122, 0.35);
+}
+
+.tarot-art-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 9px;
+}
+
+.tarot-art .tarot-fallback {
+  display: none;
+}
+
+.tarot-art.no-img .tarot-art-img {
+  display: none;
+}
+
+.tarot-art.no-img .tarot-fallback {
+  display: block;
+}
+
+.tarot-front.reversed .tarot-art {
+  transform: rotate(180deg);
+}
+
+.tarot-caption {
+  flex: 0 0 auto;
+}
+
+.tarot-three-grid .tarot-front {
+  padding: 5px 5px 6px;
+  gap: 3px;
+}
+
+.tarot-three-grid .tarot-roman {
+  font-size: 10px;
+}
+
+.tarot-three-grid .tarot-pos-badge {
+  font-size: 9px;
+  padding: 2px 6px;
+}
+
+.sheet-card-thumb {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 12px;
+}
+
+.sheet-card-thumb img {
+  width: 132px;
+  height: auto;
+  border-radius: 10px;
+  border: 1.5px solid var(--gold);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 18px rgba(245, 201, 122, 0.18);
+}
+
+.sheet-card-thumb.reversed img {
+  transform: rotate(180deg);
+}
