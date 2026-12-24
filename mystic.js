@@ -206,7 +206,7 @@
         subtitle: 'Персональный год: ' + f.personal_year + ' · ' + data.input.birth_ru,
         badge: 'Вектор будущего',
         summary: f.wave_text,
-        sections: f.windows.map(w => ({ label: w.period, text: w.focus })),
+        sections: f.windows.map(w => ({ label: w.period, text: '«' + w.title + '». Подробный разбор этого периода открывается по его собственной плитке ниже.' })),
         support: 'Согласуйте свои главные планы года с ритмом персонального года ' + f.personal_year + '.',
         avoid: 'Не форсируйте события против естественной волны цикла.',
         cta: { label: 'Вытянуть расклад Таро на 3 карты', tab: 'tarot' },
@@ -219,7 +219,10 @@
         subtitle: item.period,
         badge: 'Окно возможностей',
         summary: item.focus,
-        sections: [{ label: 'Общий фон года (' + data.future.personal_year + ')', text: data.future.wave_text }],
+        sections: [
+          { label: 'Что несёт период «' + item.title + '»', text: item.focus },
+          { label: 'Место периода в году (' + data.future.personal_year + ')', text: 'Период «' + item.period + '» — часть общей волны «' + data.future.wave_title + '», поэтому его задачи лучше согласовать с главной темой года.' },
+        ],
         support: item.support,
         avoid: item.avoid,
         cta: { label: 'Спросить Таро «Да / Нет»', tab: 'tarot' },
@@ -418,12 +421,12 @@
         title: item.label + ': ' + item.value,
         subtitle: item.title + ' · ' + data.input.birth_ru,
         badge: isMaster ? 'Мастер-число' : 'Нумерология',
-        summary: item.text,
+        summary: '«' + item.label + '». ' + item.text,
         sections: [
-          { label: 'Как проявляется число ' + item.value, text: isMaster ? 'Мастер-числа несут повышенный потенциал и требуют осознанной дисциплины, чтобы энергия работала на созидание.' : 'Это число задаёт устойчивый ритм ваших решений, реакций и способов достижения целей.' },
+          { label: 'Как проявляется число ' + item.value, text: (isMaster ? 'Мастер-числа несут повышенный потенциал и требуют осознанной дисциплины, чтобы энергия работала на созидание.' : 'Это число задаёт устойчивый ритм ваших решений, реакций и способов достижения целей.') + ' В позиции «' + item.label + '» оно раскрывается через тему «' + item.title + '».' },
         ],
-        support: item.sup,
-        avoid: item.av,
+        support: item.sup + ' Применяйте это именно в сфере «' + item.label + '».',
+        avoid: item.av + ' Особенно это касается сферы «' + item.label + '».',
         cta: { label: 'Сверить с прогнозом дня', tab: 'today' },
       };
     }
@@ -435,11 +438,11 @@
         badge: 'Уровень: ' + item.level,
         summary: item.text,
         sections: [
-          { label: 'Дополнительные числа расчёта', text: 'Рабочие числа вашей матрицы: ' + data.pythagoras.working.join(' · ') + '.' },
-          { label: 'Как развивать это качество', text: item.count === 0 ? 'Отсутствие цифры — не слабость, а свободная зона: вы можете осознанно выстроить этот навык так, как удобно именно вам.' : item.count >= 3 ? 'Высокая концентрация цифры даёт яркий талант — направляйте его в дело, чтобы энергия не уходила в перегруз.' : 'Сбалансированное проявление качества позволяет гибко применять его в работе и отношениях.' },
+          { label: 'Место ячейки в матрице', text: 'Качество «' + item.title + '» (цифра ' + item.digit + ') сейчас проявлено на уровне «' + item.level + '». Дополнительные числа расчёта: ' + data.pythagoras.working.join(' · ') + '.' },
+          { label: 'Как развивать это качество', text: (item.count === 0 ? 'Отсутствие цифры — не слабость, а свободная зона: вы можете осознанно выстроить этот навык так, как удобно именно вам.' : item.count >= 3 ? 'Высокая концентрация цифры даёт яркий талант — направляйте его в дело, чтобы энергия не уходила в перегруз.' : 'Сбалансированное проявление качества позволяет гибко применять его в работе и отношениях.') + ' Речь о качестве «' + item.title + '».' },
         ],
-        support: 'Используйте сильные ячейки матрицы как точку опоры для задач этой недели.',
-        avoid: 'Не сравнивайте свою психоматрицу с чужой — у каждой комбинации своя сильная стратегия.',
+        support: 'Используйте качество «' + item.title + '» как точку опоры для задач этой недели.',
+        avoid: 'Не сравнивайте свою ячейку «' + item.title + '» с чужой — у каждой комбинации своя сильная стратегия.',
         cta: { label: 'Проверить союз по датам', tab: 'compat' },
       };
     }
@@ -536,7 +539,10 @@
         subtitle: h.desc,
         badge: 'Стихия ладони',
         summary: h.summary,
-        sections: [{ label: 'Общий синтез ладони', text: data.synthesis }],
+        sections: [
+          { label: 'Характер ' + h.name.toLowerCase(), text: h.desc + '. Такой тип руки задаёт базовый темп: ' + h.summary.charAt(0).toLowerCase() + h.summary.slice(1) },
+          { label: 'Где читать сводный портрет', text: 'Как этот тип руки сочетается с четырьмя главными линиями, показывает отдельная плитка «Сводный разбор ладони».' },
+        ],
         support: h.support,
         avoid: h.avoid,
         cta: { label: 'Сверить со стихиями в Натале', tab: 'natal' },
@@ -562,9 +568,9 @@
         subtitle: data.hand.name,
         badge: 'Итоговый синтез',
         summary: data.synthesis,
-        sections: data.lines.map(l => ({ label: l.icon + ' ' + l.title + ' (' + l.optLabel + ')', text: l.text })),
-        support: data.hand.support,
-        avoid: data.hand.avoid,
+        sections: data.lines.map(l => ({ label: l.icon + ' ' + l.title + ' (' + l.optLabel + ')', text: 'В общей картине ладони ' + l.title.toLowerCase() + ' добавляет свой акцент: ' + l.text.charAt(0).toLowerCase() + l.text.slice(1) })),
+        support: 'Смотрите на ладонь целиком: ' + data.hand.support.charAt(0).toLowerCase() + data.hand.support.slice(1),
+        avoid: 'В общем портрете ладони особенно важно: ' + data.hand.avoid.charAt(0).toLowerCase() + data.hand.avoid.slice(1),
         cta: { label: 'Вытянуть карту Таро', tab: 'tarot' },
       };
     }

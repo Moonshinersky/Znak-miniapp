@@ -139,7 +139,14 @@
       </button>
     ` : '';
 
+    const sheetImageHtml = detail.image ? `
+      <div class="sheet-card-thumb ${detail.image_reversed ? 'reversed' : ''}">
+        <img src="${esc(detail.image)}" alt="${esc(detail.image_alt || '')}" decoding="async" onerror="this.parentElement.classList.add('hidden')">
+      </div>
+    ` : '';
+
     sheetBody.innerHTML = `
+      ${sheetImageHtml}
       ${detail.badge ? `<div class="sheet-badge">${esc(detail.badge)}</div>` : ''}
       ${detail.summary ? `<p class="sheet-summary">${esc(detail.summary)}</p>` : ''}
       ${sectionsHtml}
@@ -163,7 +170,7 @@
     sheetBackdrop.setAttribute('aria-hidden', 'false');
     detailSheet.setAttribute('aria-hidden', 'false');
     document.body.classList.add('sheet-open');
-    if (tab !== 'palmistry' && typeof stopPalmCamera === 'function') stopPalmCamera();
+    if (activeTab !== 'palmistry' && typeof stopPalmCamera === 'function') stopPalmCamera();
     syncBackButton();
   }
 
@@ -346,6 +353,7 @@
     }
     if (tab === 'tarot' && !loadedTabs.tarot) {
       loadedTabs.tarot = true;
+      preloadTarotImages();
       loadTarot(currentTarotMode);
     }
     if (tab === 'natal' && !loadedTabs.natal) {
@@ -594,6 +602,10 @@
     loadTarot('yn', document.getElementById('yn-question').value.trim(), String(Date.now()));
   });
 
+  function tarotImageSrc(n) {
+    return './cards/' + String(n).padStart(2, '0') + '.webp';
+  }
+
   function renderTarotCard(card, idAttr = '') {
     const icon = TAROT_ICONS[card.n] || '✦';
     return `
@@ -605,8 +617,12 @@
           </div>
           <div class="tarot-face tarot-front ${card.reversed ? 'reversed' : ''}">
             <div class="tarot-roman">${esc(card.roman)}</div>
-            <div class="tarot-emblem">${icon}</div>
-            <div>
+            <div class="tarot-art">
+              <img class="tarot-art-img" src="${tarotImageSrc(card.n)}" alt="Карта Таро «${esc(card.name)}»" decoding="async"
+                   onerror="this.closest('.tarot-art').classList.add('no-img')">
+              <div class="tarot-emblem tarot-fallback" aria-hidden="true">${icon}</div>
+            </div>
+            <div class="tarot-caption">
               <div class="tarot-name">${esc(card.name)}</div>
               <span class="tarot-pos-badge ${card.reversed ? 'rev' : ''}">${esc(card.position_ru)}</span>
             </div>
@@ -614,6 +630,21 @@
         </div>
       </div>
     `;
+  }
+
+  let tarotPreloaded = false;
+  function preloadTarotImages() {
+    if (tarotPreloaded) return;
+    tarotPreloaded = true;
+    const run = () => {
+      for (let n = 0; n < 22; n++) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = tarotImageSrc(n);
+      }
+    };
+    if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 2500 });
+    else setTimeout(run, 800);
   }
 
   async function loadTarot(mode, question = '', extraSeed = '') {
